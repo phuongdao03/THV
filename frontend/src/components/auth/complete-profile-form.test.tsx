@@ -92,7 +92,10 @@ describe("CompleteProfileForm", () => {
     renderForm();
 
     await user.type(screen.getByLabelText("Username"), "Minh_Anh");
-    await user.type(screen.getByLabelText("Tạo mật khẩu"), "Strong app password 2026");
+    await user.type(
+      screen.getByLabelText("Tạo mật khẩu"),
+      "Strong app password 2026",
+    );
     await user.type(
       screen.getByLabelText("Nhập lại mật khẩu"),
       "Strong app password 2026",
@@ -103,7 +106,9 @@ describe("CompleteProfileForm", () => {
         expect.any(AbortSignal),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Hoàn tất và tiếp tục" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hoàn tất và tiếp tục" }),
+    );
 
     await waitFor(() =>
       expect(mocks.completeAccountSetup).toHaveBeenCalledWith({
@@ -111,7 +116,9 @@ describe("CompleteProfileForm", () => {
         password: "Strong app password 2026",
       }),
     );
-    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/workspace"));
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith("/workspace"),
+    );
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 

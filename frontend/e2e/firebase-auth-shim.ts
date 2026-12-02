@@ -123,7 +123,8 @@ export async function signOut(target: E2EAuth): Promise<void> {
 export type User = E2EUser;
 
 function googleSignInUser(): E2EUser {
-  return new URLSearchParams(window.location.search).get("e2e_onboarding") === "1"
+  return new URLSearchParams(window.location.search).get("e2e_onboarding") ===
+    "1"
     ? user("new.member@gmail.com", "e2e-onboarding-token")
     : user("applicant@tinhhoaviet.org.vn", "e2e-applicant-token");
 }

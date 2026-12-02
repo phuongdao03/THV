@@ -114,7 +114,10 @@ export function CompleteProfileForm({
     availability && availability.username === normalizedUsername
       ? availability.state
       : undefined;
-  const fallback = resolveDefaultWorkspace(user?.roles ?? [], user?.permissions ?? []);
+  const fallback = resolveDefaultWorkspace(
+    user?.roles ?? [],
+    user?.permissions ?? [],
+  );
   const destination = safeLocalDestination(next, fallback);
   const safeDestination = destination.startsWith("/complete-profile")
     ? fallback
@@ -128,7 +131,13 @@ export function CompleteProfileForm({
       return;
     }
     if (user && !user.accountSetup?.required) router.replace(safeDestination);
-  }, [router, safeDestination, user, userQuery.isFetching, userQuery.isPending]);
+  }, [
+    router,
+    safeDestination,
+    user,
+    userQuery.isFetching,
+    userQuery.isPending,
+  ]);
 
   useEffect(() => {
     if (!usernameRequired || !normalizedUsername) return;
@@ -163,7 +172,9 @@ export function CompleteProfileForm({
     }
     try {
       const updated = await authApi.completeAccountSetup({
-        ...(usernameRequired ? { username: values.username?.trim().toLowerCase() } : {}),
+        ...(usernameRequired
+          ? { username: values.username?.trim().toLowerCase() }
+          : {}),
         ...(passwordRequired ? { password: values.password } : {}),
       });
       queryClient.setQueryData(["auth", "me"], updated);
@@ -202,7 +213,10 @@ export function CompleteProfileForm({
       title="Hoàn thiện tài khoản"
     >
       <div className="flex items-start gap-3 rounded-xl border border-primary-100 bg-primary-50/70 p-4 text-sm leading-6 text-neutral-700">
-        <ShieldCheck aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary-700" />
+        <ShieldCheck
+          aria-hidden="true"
+          className="mt-0.5 size-5 shrink-0 text-primary-700"
+        />
         <p>
           Mật khẩu tạo ở đây chỉ dùng để đăng nhập Tinh Hoa Việt, không thay đổi
           mật khẩu Gmail của bạn.
@@ -213,7 +227,9 @@ export function CompleteProfileForm({
         <p className="text-xs font-semibold uppercase tracking-[0.08em] text-neutral-500">
           Email Google đã xác minh
         </p>
-        <p className="mt-1 break-all font-medium text-neutral-950">{user.email}</p>
+        <p className="mt-1 break-all font-medium text-neutral-950">
+          {user.email}
+        </p>
       </div>
 
       <form className="space-y-5" noValidate onSubmit={onSubmit}>

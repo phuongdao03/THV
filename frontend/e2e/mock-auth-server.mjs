@@ -3504,7 +3504,11 @@ const server = createServer(async (request, response) => {
       typeof payload.password !== "string" ||
       payload.password.length < 12
     ) {
-      const failure = error(422, "ACCOUNT_SETUP_INVALID", "Setup is incomplete.");
+      const failure = error(
+        422,
+        "ACCOUNT_SETUP_INVALID",
+        "Setup is incomplete.",
+      );
       send(response, failure.status, failure.body);
       return;
     }
@@ -3530,15 +3534,15 @@ const server = createServer(async (request, response) => {
                   ? onboardingUser
                   : sessionPersona === "onboarding-complete"
                     ? completedOnboardingUser
-                : sessionPersona === "applicant"
-                  ? applicantUser
-                  : sessionPersona === "public"
-                    ? {
-                        ...applicantUser,
-                        accountType: "PUBLIC_USER",
-                        roles: ["VIEWER"],
-                      }
-                    : user,
+                    : sessionPersona === "applicant"
+                      ? applicantUser
+                      : sessionPersona === "public"
+                        ? {
+                            ...applicantUser,
+                            accountType: "PUBLIC_USER",
+                            roles: ["VIEWER"],
+                          }
+                        : user,
       ),
     );
     return;
