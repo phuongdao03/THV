@@ -1,10 +1,14 @@
 import asyncio
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 
 from app.core.config import Settings, get_settings
 from app.core.health import HealthService
+from app.db.session import get_session
 from app.main import create_application
 from app.modules.auth.dependencies import (
     get_firebase_auth_runtime,
@@ -67,6 +71,15 @@ def test_firebase_exchange_is_the_only_google_auth_surface() -> None:
             },
         )()
         app = create_application(settings=settings, health_service=HealthService({}))
+
+        @asynccontextmanager
+        async def begin():
+            yield
+
+        async def stub_database_session():
+            yield SimpleNamespace(begin=begin, get=AsyncMock(return_value=None))
+
+        app.dependency_overrides[get_session] = stub_database_session
         app.dependency_overrides[get_settings] = lambda: settings
         app.dependency_overrides[get_firebase_auth_runtime] = lambda: runtime
         app.dependency_overrides[get_session_service] = lambda: FakeSessionService()

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app import main as application_models  # noqa: F401
 from app.core.errors import DomainError
 from app.db.base import Base
+from app.db.session import get_session
 from app.modules.auth.firebase_provider import FirebaseClaims
 from app.modules.auth.models import AuthIdentity, AuthProvider, User, UserStatus
 from app.modules.auth.session_service import ClientMetadata, IssuedSession
@@ -68,6 +69,11 @@ def test_username_endpoint_issues_existing_secure_session_cookies():
         service = SimpleNamespace(
             login=AsyncMock(return_value=IssuedSession("access", "refresh", "csrf"))
         )
+
+        async def stub_database_session():
+            yield None
+
+        app.dependency_overrides[get_session] = stub_database_session
         app.dependency_overrides[get_settings] = lambda: settings
         app.dependency_overrides[get_username_login_service] = lambda: service
         app.dependency_overrides[get_session_service] = lambda: SimpleNamespace(
