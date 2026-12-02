@@ -403,9 +403,7 @@ describe("CommunityMemberProfile", () => {
       ),
     ).not.toBeNull();
 
-    await user.click(
-      screen.getByRole("button", { name: "Chỉnh sửa hồ sơ" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Chỉnh sửa hồ sơ" }));
     await user.click(screen.getByRole("button", { name: "Xóa ảnh bìa" }));
     await user.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
 

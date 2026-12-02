@@ -277,9 +277,7 @@ export function CommunityMemberProfile({
   const safeAvatarUrl = getSafeAvatarUrl(member.avatarUrl);
   const safeCoverUrl = getSafeAvatarUrl(member.coverUrl ?? null);
   const profileCoverImage =
-    editing && coverMediaId === null
-      ? null
-      : coverPreviewUrl || safeCoverUrl;
+    editing && coverMediaId === null ? null : coverPreviewUrl || safeCoverUrl;
   const total = posts.data?.meta.total ?? member.publishedPostCount;
 
   function beginProfileEdit() {
@@ -372,7 +370,12 @@ export function CommunityMemberProfile({
     const preview = URL.createObjectURL(file);
     setCoverPreviewUrl(preview);
     setCoverMediaId(undefined);
-    setCoverUpload({ busy: true, progress: 0, stage: "Đang tải ảnh lên…", error: "" });
+    setCoverUpload({
+      busy: true,
+      progress: 0,
+      stage: "Đang tải ảnh lên…",
+      error: "",
+    });
     if (typeof previousMediaId === "string") {
       await mediaApi.deleteAsset(previousMediaId).catch(() => undefined);
     }

@@ -9,7 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
@@ -33,11 +33,18 @@ import { canUsePersonalMembership } from "./membership-access";
 import { MembershipBenefitCenter } from "./membership-benefit-center";
 import { MemberCard, membershipTiers } from "./member-card";
 
+const subscribeToHydration = () => () => undefined;
+
 export function MembershipWorkspace({
   initialChatRoom = "MEMBER",
 }: {
   initialChatRoom?: CommunityChatRoom;
 }) {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   const user = useAuthUser();
   const canManagePersonalMembership = canUsePersonalMembership(user);
   const client = useQueryClient();
@@ -162,7 +169,7 @@ export function MembershipWorkspace({
       </div>
     );
   }
-  if (membership.isPending)
+  if (!hydrated || membership.isPending)
     return <p role="status">Đang chuẩn bị thẻ thành viên…</p>;
   if (!membership.data)
     return (

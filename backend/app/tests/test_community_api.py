@@ -2517,9 +2517,7 @@ def test_portfolio_certificate_candidates_follow_public_display_rules(
                 work.publication_status = publication_status
                 work.visibility = visibility
                 work.published_at = (
-                    NOW
-                    if publication_status is PublicationStatus.PUBLISHED
-                    else None
+                    NOW if publication_status is PublicationStatus.PUBLISHED else None
                 )
                 await session.commit()
 

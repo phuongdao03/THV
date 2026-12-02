@@ -28,9 +28,7 @@ _PURPOSES_WITHOUT_COMMUNITY_COVER = (
 def upgrade() -> None:
     with op.batch_alter_table("media_assets") as batch:
         batch.drop_constraint("purpose_valid", type_="check")
-        batch.create_check_constraint(
-            "purpose_valid", _PURPOSES_WITH_COMMUNITY_COVER
-        )
+        batch.create_check_constraint("purpose_valid", _PURPOSES_WITH_COMMUNITY_COVER)
 
     with op.batch_alter_table("community_profiles") as batch:
         batch.add_column(
@@ -51,8 +49,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Preserve uploaded files if the profile-cover feature is rolled back.
     op.execute(
-        "UPDATE media_assets SET purpose = 'AVATAR' "
-        "WHERE purpose = 'COMMUNITY_COVER'"
+        "UPDATE media_assets SET purpose = 'AVATAR' WHERE purpose = 'COMMUNITY_COVER'"
     )
     with op.batch_alter_table("community_profiles") as batch:
         batch.drop_index("uq_community_profiles_cover_media_id")

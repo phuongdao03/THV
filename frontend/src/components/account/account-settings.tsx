@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, CircleAlert, LoaderCircle, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { OrganizationPanel } from "@/components/account/organization-panel";
 import { ProfileForm } from "@/components/account/profile-form";
@@ -21,8 +21,14 @@ import type { ProfileUpdate } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 type AccountTab = "profile" | "organization";
+const subscribeToHydration = () => () => undefined;
 
 export function AccountSettings() {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<AccountTab>("profile");
   const profileQuery = useQuery({
@@ -161,7 +167,7 @@ export function AccountSettings() {
               </CardHeader>
               <CardContent className="pt-6">
                 {tab === "profile" ? (
-                  profileQuery.isPending ? (
+                  !hydrated || profileQuery.isPending ? (
                     <p
                       className="flex min-h-40 items-center justify-center gap-3 text-sm text-neutral-500"
                       role="status"

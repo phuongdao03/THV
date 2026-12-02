@@ -234,7 +234,10 @@ test("the owner edits featured works and certificates independently", async ({
       pathname.endsWith("/members/me") &&
       route.request().method() === "PATCH"
     ) {
-      expect(route.request().postDataJSON()).toHaveProperty("coverMediaId", null);
+      expect(route.request().postDataJSON()).toHaveProperty(
+        "coverMediaId",
+        null,
+      );
       coverUrl = null;
       return route.fulfill({ json: envelope(memberProfile()) });
     }

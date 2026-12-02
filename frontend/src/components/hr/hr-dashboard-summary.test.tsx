@@ -48,7 +48,9 @@ describe("HrDashboardSummary", () => {
         name: "Đang tải tổng quan yêu cầu nhân sự",
       }),
     ).toBeDefined();
-    expect(screen.getByText("Đang tải tổng quan yêu cầu nhân sự.")).toBeDefined();
+    expect(
+      screen.getByText("Đang tải tổng quan yêu cầu nhân sự."),
+    ).toBeDefined();
   });
 
   it("links aggregate queues without personal HR information", async () => {

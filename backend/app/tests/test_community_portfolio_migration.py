@@ -67,9 +67,7 @@ def test_community_portfolio_migrations_preserve_media_on_downgrade(
         with sqlite3.connect(database_path) as connection:
             profile_columns = {
                 row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(community_profiles)"
-                )
+                for row in connection.execute("PRAGMA table_info(community_profiles)")
             }
             defaults = connection.execute(
                 "SELECT featured_work_ids, featured_certificate_ids, cover_media_id "
@@ -81,9 +79,7 @@ def test_community_portfolio_migrations_preserve_media_on_downgrade(
             ).fetchall()
             cover_indexes = {
                 row[1]
-                for row in connection.execute(
-                    "PRAGMA index_list(community_profiles)"
-                )
+                for row in connection.execute("PRAGMA index_list(community_profiles)")
             }
 
         assert {
@@ -118,9 +114,7 @@ def test_community_portfolio_migrations_preserve_media_on_downgrade(
                 "UPDATE community_profiles SET cover_media_id = ? WHERE user_id = ?",
                 (cover_ids[1], profile_ids[1]),
             )
-            connection.execute(
-                "DELETE FROM media_assets WHERE id = ?", (cover_ids[1],)
-            )
+            connection.execute("DELETE FROM media_assets WHERE id = ?", (cover_ids[1],))
             detached_pointer = connection.execute(
                 "SELECT cover_media_id FROM community_profiles WHERE user_id = ?",
                 (profile_ids[1],),
@@ -132,9 +126,7 @@ def test_community_portfolio_migrations_preserve_media_on_downgrade(
         with sqlite3.connect(database_path) as connection:
             profile_columns = {
                 row[1]
-                for row in connection.execute(
-                    "PRAGMA table_info(community_profiles)"
-                )
+                for row in connection.execute("PRAGMA table_info(community_profiles)")
             }
             preserved_selections = connection.execute(
                 "SELECT featured_work_ids, featured_certificate_ids "
