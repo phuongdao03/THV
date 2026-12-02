@@ -189,30 +189,6 @@ function VersionTimeline({
                     );
                   })()
                 : null}
-              {version.qrPayload
-                ? (() => {
-                    const versionPath = certificateVerificationPath(
-                      version.qrPayload,
-                      certificateNumber,
-                    );
-                    const matchesActive = versionPath === activeQrPath;
-                    return (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                        <a
-                          className="font-semibold text-primary-700 underline"
-                          href={versionPath}
-                        >
-                          Trang tra cứu phiên bản {version.versionNo}
-                        </a>
-                        <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-semibold text-neutral-700">
-                          {matchesActive
-                            ? "Khớp mã QR hiện tại"
-                            : "Liên kết riêng của phiên bản"}
-                        </span>
-                      </div>
-                    );
-                  })()
-                : null}
               {downloadError === version.versionNo ? (
                 <p className="mt-2 text-sm text-red-700" role="alert">
                   Không thể tải PDF phiên bản này.
