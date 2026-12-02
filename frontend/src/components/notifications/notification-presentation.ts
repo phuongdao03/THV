@@ -167,7 +167,10 @@ const EVENT_PRESENTATION: Record<
 
 const INTERNAL_BASE = "https://app.invalid";
 
-function safeInternalPath(value: unknown): string | null {
+function safeInternalPath(
+  value: unknown,
+  openSupplements = false,
+): string | null {
   if (typeof value !== "string") return null;
   if (
     !value.startsWith("/") ||
@@ -180,6 +183,9 @@ function safeInternalPath(value: unknown): string | null {
     const parsed = new URL(value, INTERNAL_BASE);
     if (parsed.origin !== INTERNAL_BASE || !parsed.pathname.startsWith("/")) {
       return null;
+    }
+    if (openSupplements && /^\/dossiers\/[\w-]+\/?$/.test(parsed.pathname)) {
+      parsed.searchParams.set("section", "supplements");
     }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
@@ -210,12 +216,23 @@ export function presentNotification(
   )
     ? (item.data.certificateId ?? item.data.certificate_id)
     : null;
+  const feeOrderId =
+    item.type === "PAYMENT_REQUEST_ISSUED"
+      ? (item.data.paymentOrderId ?? item.data.payment_order_id)
+      : null;
+  const feePath =
+    typeof feeOrderId === "string" && /^[\w-]+$/.test(feeOrderId)
+      ? `/payments/${feeOrderId}`
+      : null;
   const actionPath =
     typeof submittedDossierId === "string"
       ? `/admin/reviews/${encodeURIComponent(submittedDossierId)}`
       : typeof certificateId === "string"
         ? `/certificates/${encodeURIComponent(certificateId)}`
-        : safeInternalPath(item.data.actionPath);
+        : (safeInternalPath(
+            item.data.actionPath,
+            item.type === "dossier.supplement_requested",
+          ) ?? feePath);
   return {
     ...configured,
     actionPath,

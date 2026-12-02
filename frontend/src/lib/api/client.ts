@@ -73,6 +73,10 @@ import type {
   CommunityOwnerPost,
   CommunityOwnerPostStatus,
   CommunityMemberProfile,
+  CommunityFeaturedCertificate,
+  CommunityFeaturedCertificates,
+  CommunityPortfolio,
+  CommunityPortfolioWork,
   CommunityProfileUpdateInput,
   CommunityModerationEvent,
   CommunityModerationTargetType,
@@ -2292,6 +2296,9 @@ export const dossierApi = {
     }
     return requestPaginated<Dossier[]>(`/dossiers?${parameters.toString()}`);
   },
+  summary() {
+    return request<import("./types").DossierSummary>("/dossiers/summary");
+  },
   get(dossierId: string) {
     return request<DossierDetail>(`/dossiers/${dossierId}`);
   },
@@ -2965,9 +2972,14 @@ export const certificateApi = {
       `/certificates/${encodeURIComponent(certificateId)}/versions/${versionNo}/pdf`,
     );
   },
-  list(page = 1, pageSize = 20) {
+  list(page = 1, pageSize = 20, dossierId?: string) {
+    const parameters = new URLSearchParams({
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    if (dossierId) parameters.set("dossierId", dossierId);
     return requestPaginated<Certificate[]>(
-      `/certificates?page=${page}&pageSize=${pageSize}`,
+      `/certificates?${parameters.toString()}`,
     );
   },
   get(certificateId: string) {
@@ -4480,6 +4492,60 @@ export const communityMemberApi = {
       `/community/members/${encodeURIComponent(username)}`,
       { signal },
     );
+  },
+  portfolio(username: string, signal?: AbortSignal) {
+    return request<CommunityPortfolioWork[]>(
+      `/community/members/${encodeURIComponent(username)}/portfolio`,
+      { signal, cache: "no-store" },
+    );
+  },
+  featuredCertificates(username: string, signal?: AbortSignal) {
+    return request<CommunityFeaturedCertificate[]>(
+      `/community/members/${encodeURIComponent(username)}/featured-certificates`,
+      { signal, cache: "no-store" },
+    );
+  },
+  ownFeaturedCertificates(signal?: AbortSignal) {
+    return request<CommunityFeaturedCertificates>(
+      "/community/members/me/featured-certificates",
+      { signal, cache: "no-store" },
+    );
+  },
+  eligibleFeaturedCertificates(page: number, signal?: AbortSignal) {
+    return requestCommunityPage<CommunityFeaturedCertificate[]>(
+      `/community/members/me/featured-certificates/eligible?page=${page}`,
+      signal,
+    );
+  },
+  saveFeaturedCertificates(certificateIds: string[]) {
+    return request<CommunityFeaturedCertificates>(
+      "/community/members/me/featured-certificates",
+      { method: "PUT", body: JSON.stringify({ certificateIds }) },
+    );
+  },
+  ownPortfolio(signal?: AbortSignal) {
+    return request<CommunityPortfolio>("/community/members/me/portfolio", {
+      signal,
+      cache: "no-store",
+    });
+  },
+  eligiblePortfolioWorks(
+    page: number,
+    hasPublicCertificate: boolean,
+    signal?: AbortSignal,
+  ) {
+    const parameters = new URLSearchParams({ page: String(page) });
+    if (hasPublicCertificate) parameters.set("hasPublicCertificate", "true");
+    return requestCommunityPage<CommunityPortfolioWork[]>(
+      `/community/members/me/portfolio/eligible-works?${parameters}`,
+      signal,
+    );
+  },
+  savePortfolio(workIds: string[]) {
+    return request<CommunityPortfolio>("/community/members/me/portfolio", {
+      method: "PUT",
+      body: JSON.stringify({ workIds }),
+    });
   },
   directory(query: string, signal?: AbortSignal) {
     const parameters = new URLSearchParams({

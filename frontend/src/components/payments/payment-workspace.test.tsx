@@ -30,6 +30,23 @@ vi.mock("@/lib/api/client", () => ({
 }));
 
 describe("PaymentWorkspace", () => {
+  it("links to the dossier fee guide when payment status is unavailable", async () => {
+    getMock.mockRejectedValue(new Error("offline"));
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <PaymentWorkspace orderId="payment-1" />
+      </QueryClientProvider>,
+    );
+    const link = await screen.findByRole("link", {
+      name: "Hướng dẫn kiểm tra phí hồ sơ",
+    });
+    expect(link.getAttribute("href")).toBe("/help/huong-dan-theo-doi-ho-so");
+  });
+
   it("describes review intake rather than issuance after submission payment", async () => {
     getMock.mockResolvedValue({
       id: "submission-payment",
@@ -94,7 +111,35 @@ describe("PaymentWorkspace", () => {
     ).toBeTruthy();
     expect(screen.getByText("PAY-2026-000001")).toBeTruthy();
     expect(screen.getByText(/1\.000\.000\s*₫/)).toBeTruthy();
+    expect(screen.getByText("Số tiền đã thanh toán")).toBeTruthy();
+    expect(screen.queryByText(/Hết hạn lúc/)).toBeNull();
     expect(screen.queryByText(/backend|webhook|blockchain/i)).toBeNull();
+  });
+
+  it("shows a confirmed zero-amount order without claiming a transfer", async () => {
+    getMock.mockResolvedValue({
+      id: "zero-fee",
+      orderCode: "PAY-ZERO",
+      dossierId: "dossier-1",
+      amountMinor: 0,
+      currency: "VND",
+      status: "PAID",
+      purpose: "SUBMISSION_FEE",
+      expiresAt: "2026-08-01T08:15:00Z",
+      paidAt: "2026-08-01T08:03:00Z",
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PaymentWorkspace orderId="zero-fee" />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Đã xác nhận phí 0 ₫" }),
+    ).toBeDefined();
+    expect(
+      screen.getByText(/Không cần chuyển tiền cho lệnh này/),
+    ).toBeDefined();
+    expect(screen.queryByText("Số tiền cần thanh toán")).toBeNull();
   });
 
   it("shows a user-facing cancelled state without raw provider details", async () => {

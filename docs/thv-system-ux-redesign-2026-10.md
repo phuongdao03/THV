@@ -176,3 +176,302 @@ Admin: Công việc hôm nay /admin
 - Restored the complete public introduction on screens from 1280 px, including the original description, nomination discovery action and hero search. The establishment facts now sit between the story and actions; the right-side official seal is larger on wide screens.
 - Kept the short account-oriented copy and account actions below 1280 px. Search remains in the later discovery section on mobile, not in its hero. Desktop account actions stay in the header, avoiding duplicate sign-in and registration buttons.
 - Focused homepage tests (5/5), targeted ESLint and the production build passed. Chrome verified dark mode at 390, 768, 1024, 1279, 1280, 1440 and 1920 px plus light mode at 1920 px, with no page errors or horizontal overflow. Physical-device testing and deployment remain outstanding.
+
+## Dossier workspace follow-up — 2026-11-26
+
+- The live guest homepage exposes the founding decision directly from the hero and places the photo library immediately after the founding-document section.
+- A saved dossier list URL can point beyond the final page after records change status. The list now uses the server total to link to the final available page and preserves the status filter. Pagination exposes only destinations users can reach, with link labels that identify the destination.
+- The workspace identifies dossiers awaiting blockchain confirmation separately from confirmed dossiers awaiting issuance. The labels follow the existing certificate service, which waits for confirmation before finalizing issuance.
+- Dossier titles wrap on narrow screens. Rows show the submission date when the API provides it and retain the latest update date and version.
+- The frontend changes cover the dossier route, list component, regression tests, and dashboard styles. The existing list endpoint, status values, role gates, fee rules, database, media upload, and issuance flow continue to govern behavior.
+- Axe reported contrast ratios of 4.11:1 to 4.30:1 for secondary text on the applicant and admin dashboards at 390 px in light mode. Dashboard text now uses the existing theme-muted color. The same assertions passed afterward for all four role shells at 390, 768, and 1440 px in both themes.
+- A future guidance assistant can start with the existing public guide articles and dossier type requirements. An account-aware version would need the same ownership checks as the dossier API and should link to the authoritative case status or review decision. Drafting suggestions should require user review, and the assistant can remain read-only throughout. Provider selection, data exposure, and evaluation are pending.
+- Verification passed for 10 repository checks, 1,188 frontend tests, 32 focused backend tests, typechecking, lint, and the frontend production build.
+- The local mock Playwright run passed 13 desktop Chrome cases and 10 mobile Chrome cases, with five project-specific skips. It covered public browsing, applicant submission and upload, reviewer guidance, admin shell accessibility, certificate history, and historical data management. A separate pagination fixture passed on desktop Chrome, Pixel 7 Chrome, and iPhone 13 WebKit.
+- Docker Engine was unavailable. The full Python suite stopped during collection because the sandbox could not import the pinned `openpyxl` installation. Real payment, blockchain, and issuance in a single multi-role lifecycle, physical devices, and before-and-after performance measurements remain unverified.
+
+### Dossier detail follow-up
+
+- Submitted dossiers now explain who handles blockchain confirmation and when the dossier moves to issuance. The header links to the certificate library for issued and published dossiers, using the existing account-scoped route.
+- Editable dossiers with a prior submission date, including those returned for supplements, display that date in the header using the value supplied by the API.
+- The focused suite passed all 41 tests. Typechecking and the frontend build passed. Playwright with the local mock API passed nine Chrome desktop and mobile cases, with one desktop skip for the mobile-only case.
+- A separate Chrome check confirmed the pending explanation and followed the issued dossier's link to the certificate library on desktop and Pixel 7 emulation.
+
+### Dossier timeline follow-up
+
+- The detail timeline now separates blockchain recording, certificate issuance, and publication. It uses the relevant history event for each completion date.
+- When an issued or published dossier has no blockchain confirmation in the available history, the timeline shows that confirmation data is unavailable. An issuance or publication status alone does not supply a blockchain confirmation.
+- The timeline continues to use the original fee policy and history to position the fee stage. The change affects frontend presentation only.
+- Verified with 47 focused tests, ESLint, and a production build. The local mock Playwright run passed seven cases across Chrome desktop and mobile with one project-specific skip. A separate browser check confirmed the two timestamps, active issuance step, and viewport fit in desktop Chrome and Pixel 7 emulation.
+
+### Document upload follow-up
+
+- The upload queue used to remember each completed file for the life of the page. That blocked users from selecting an attachment again after deleting it.
+- Local duplicate protection now covers the gap between upload completion and the saved attachment appearing in the dossier. The saved attachment list drives the check once it reflects the upload, so removal makes the file eligible again.
+- The focused regression verifies duplicate protection before and after the saved list updates and allows the same file to be selected after removal.
+- All 41 focused tests passed. The build and focused ESLint passed. The application upload and submission flow passed with the mock API in desktop and mobile Chrome.
+
+### Preparation recovery follow-up
+
+- The backup writer now checks the reader's size limit before replacing a recoverable copy. An oversized edit stays available in memory and activates the existing warning to wait for account sync before closing the page.
+- The Playwright recovery scenario covers offline edits, reload and resync, restoration in a separate browser context, and conflict resolution between tabs in the same context. Screenshots go to Playwright output so local runs preserve the repository's evidence images.
+- All 20 focused tests passed. The production build and focused ESLint passed. Playwright passed the recovery scenario on Chrome desktop and Pixel 7 emulation with the local mock API.
+
+### Supplement notification follow-up
+
+- Existing supplement notifications with a dossier detail link now open and focus the request section, preserving the original dossier URL and any existing query parameters. After the dossier returns to a read-only status, the same link opens request history.
+- The notification continues to use the existing backend event and dossier access controls. The browser fixture covers reviewer request, applicant navigation and response, reviewer resolution, and reopening history.
+- All 38 focused tests passed. The production build and focused ESLint passed. The supplement journey passed on Chrome desktop and Pixel 7 emulation with the local mock API.
+
+### Supplement resubmission receipt — 2026-11-27
+
+- The workspace distinguishes the receipt for a resubmitted supplement from the initial submission receipt. It displays the version from the existing resubmission response.
+- The browser scenario starts with a dossier awaiting supplements, verifies the submit control is disabled without evidence, uploads the requested file, resubmits, and checks that the evidence remains visible after reload.
+- All 23 dossier workspace tests passed. The production build and focused ESLint passed. Both the initial and supplement submission scenarios passed on Chrome desktop and Pixel 7 emulation with the local mock API.
+
+### Payment and voucher display follow-up — 2026-11-27
+
+- Payment details now label the amount by order status. Confirmed and closed orders no longer show a due-payment prompt or expiration countdown. A confirmed zero-amount order explains that a transfer is unnecessary, and refunded orders show a separate message.
+- When the server quote confirms a voucher selection on an order, checkout shows the original fee, discount, and current payable amount, including zero. The payment order and quote APIs continue to supply all amounts and statuses.
+- Passed 18 focused tests, the production build, and focused ESLint. The mock wallet charge and receipt journey passed on Chrome desktop and Pixel 7 emulation. Separate browser fixtures verified the applied voucher breakdown and zero-amount confirmation in both profiles.
+
+### Submission fee confirmation on dossier detail — 2026-11-27
+
+- Read-only dossier details now display the confirmed submission fee outcome and timestamp from the dossier response. Ordinary waivers and the scoped test exemption have distinct labels. The notice also handles waived dossiers whose fee-required flag is false.
+- The read-only notice uses existing dossier fields. Pending payment actions and fee rules keep their existing behavior.
+- Passed 30 focused tests, the production build, and targeted ESLint. Both the mock paid order and the scoped exemption passed on Chrome desktop and Pixel 7 emulation. The exemption scenario verified zero payment requests.
+
+### Certificate library pagination — 2026-11-27
+
+- The owner library now uses the total from the existing list API to expose previous and next pages. A bookmark beyond the current range points back to the last valid page, and list errors expose a retry action.
+- Cards show the associated dossier code for matching records across pages. The existing list API has page and size parameters. Direct lookup by dossier identifier remains pending.
+- Three focused tests, build, and targeted ESLint passed. Four mock Playwright cases passed on Chrome desktop and Pixel 7 emulation. Coverage includes navigating to a certificate on page 2, downloading its PDF, displaying the QR image, and opening the adjacent verification link. The QR payload and the adjacent link use different identifiers and still need a version-by-version comparison.
+
+### Certificate QR verification link — 2026-11-27
+
+- The QR image endpoint and the certificate detail response both obtain the current certificate version's QR payload from the certificate service. The adjacent verification link now uses that payload's identifier on the app origin. Earlier data without a compatible QR URL falls back to lookup by certificate number.
+- The link accepts only a single identifier in the verification route and gives the app a relative path. Certificate access, QR rendering, token resolution, and PDF delivery use their existing endpoints.
+- Passed 14 focused frontend tests, six backend certificate tests, production build, and targeted lint. Four mock Playwright cases passed on Chrome desktop and Pixel 7 emulation. The browser case checked the token URL, certificate number, and version in the verification result.
+
+### Public certificate sharing follow-up
+
+- The public card gives a revoked or expired result priority over the older-version label. A revoked certificate offers a status-sharing action, with the status in the native share title.
+- An older valid version explicitly states that the shared link opens the current lookup by certificate number. The native share description for this action refers to current lookup.
+- Twelve focused tests, build, and targeted lint passed. A browser fixture verified the version and revocation labels and the share data on desktop Chrome and Pixel 7 emulation.
+
+### Public work preview and guest comparison
+
+- The editor preview now distinguishes the saved public, link-only, and unavailable states. It flags unsaved changes and links to the saved guest page when the work is published with guest-visible access.
+- The preview still uses the existing projection. Publication actions and guest access controls continue to be handled by the existing API. The browser scenario compares the preview and the anonymous page using a separate context.
+- Passed 30 editor tests, one backend public detail test, build, and targeted lint. Eight mock CMS cases passed across Chrome desktop and Pixel 7. The guest fixture returned 404 before publication and displayed the saved title, short description, and body after publication.
+
+### Previously shared publication links
+
+- The editor confirms that hiding, suspending, or archiving a work closes the public page to visitors who already have its link.
+- The public unavailable page keeps its generic message and offers a separate certificate-number lookup. It does not expose the moderation reason or any former publication content.
+- The backend regression checks the canonical and former links after each restriction, starting from an already cached public work. The browser scenario uses separate editor and guest contexts.
+- Passed 30 editor tests, one backend regression, a production build, lint, and 12 mock Playwright cases on Chrome desktop and Pixel 7 emulation. Each restriction case checked the guest API response, the unavailable page, the absence of former content, and the separate certificate lookup link.
+
+### Notification actions and page recovery
+
+- An older fee request without a usable action path can open its payment order using the supplied order identifier. Confirmation notifications retain their dossier progress destination.
+- The notification center offers a return to the last available page if the current page becomes empty after the unread total changes. The selected filter is preserved.
+- Passed 23 notification tests, production build, and targeted lint. Desktop Chrome and Pixel 7 emulation verified the three notification destinations, recovery from an empty unread page, and navigation to the mock payment order.
+
+### Contextual guidance from failure states
+
+- Dossier, payment, and notification load errors now link to the existing dossier tracking guide. The detail page also offers an in-place retry. Closed payment orders link to the guide alongside their status.
+- The starter guide now explains how to check the current payment order before trying another payment and which reference numbers to provide when contacting support.
+- Passed 47 focused tests, production build, and targeted lint. Desktop Chrome and Pixel 7 emulation followed all three error links to the guide using mocked API outages.
+
+### Wallet top-up history
+
+- Recent top-ups show separate pending, confirming, successful, and expired states, with a visible order reference. Paid rows show the recorded confirmation time. Active and expired rows show the order expiry from the API.
+- QR and reconciliation controls remain limited to the existing pending and processing states. Wallet balances and transaction operations use their existing APIs and rules.
+- Passed eight wallet tests, production build, and targeted lint. Desktop Chrome and Pixel 7 emulation verified the four states, the server timestamps, and viewport fit using a read-only wallet fixture.
+
+### Current membership and benefit shortcuts
+
+- The card distinguishes free membership from a paid membership with a reported expiration date. A paid record without an expiration value displays that the date is unavailable.
+- The current tier's chat, library, and benefit-request shortcuts sit beside the card. Existing tier checks still control the library and benefit-request shortcuts. Purchase, renewal, and benefit authorization continue to use their existing workflows.
+- Passed 29 membership tests, production build, and targeted lint. Desktop Chrome and Pixel 7 emulation verified free and paid labels, the paid expiration timestamp, and the benefit-link destinations with mock membership data.
+
+### Advertising campaign status and rescheduling
+
+- Campaign cards explain the next step during review, payment, scheduled delivery, rescheduling, and active delivery. The date label distinguishes a requested date, a booked date, a previous booking, and the actual start.
+- Paid campaigns awaiting a replacement schedule can now open the existing reschedule panel. Its earlier paid booking no longer hides the action. Pricing, payment, and reschedule validation remain under the existing APIs.
+- Passed 13 advertising tests, production build, and targeted lint. Desktop Chrome and Pixel 7 emulation verified the status guidance and opened the paid reschedule panel with mock campaign data.
+
+### Affiliate commission history
+
+- The dashboard shows held commission alongside pending and withdrawable amounts. The history can be filtered by the statuses returned in the latest 50 records. The history explains pending, held, and reversed rows, and exposes the recorded date.
+- Amounts and statuses still come from the existing affiliate API. The view does not calculate or change commission balances, availability, or settlement.
+- Passed four affiliate tests, production build, and targeted lint. Desktop Chrome and Pixel 7 emulation verified the held balance, filtering by reversed status, date display, and viewport fit using mock data.
+
+### Core workflow regression
+
+- The production frontend build, repository structure checks, lint, and backend type checking passed. The backend suite passed 1,462 tests with three skips.
+- The frontend suite passed all 1,234 tests with four Vitest workers. That run also passed the two community-event tests that failed during the first concurrent run.
+- Playwright passed 18 desktop and 14 mobile Chrome tests against the mock API. Four role-shell tests ran only on desktop and exercised mobile, tablet, and desktop viewport widths there. The suite covered dossier preparation and supplements, payments, certificate versions, and publishing.
+- The integrated run with the real backend and blockchain remains pending because the local Docker Engine was unavailable.
+
+### HR dashboard state copy — 2026-11-29
+
+- Loading and error states now describe the aggregate HR summary rather than a request list.
+- The focused summary suite passed all four tests; targeted ESLint and `tsc --noEmit --incremental false` passed.
+
+### CMS collection states — 2026-11-29
+
+- Post, page, banner, and category lists distinguish query errors from valid empty results. Failed loads offer an in-place retry.
+- Two focused component tests cover error recovery and empty results for posts and categories. ESLint, Prettier, and frontend typechecking passed.
+
+### Digital identity and portfolio inventory
+
+- The existing `/u/[username]` route uses `CommunityMemberProfile` and the community member API. It already shows the avatar, display name, username, bio, membership tier, eligible professional fields and links, and published community posts. The page already shares its canonical profile URL.
+- The member response has no cover, portfolio entries, ordering, or per-item visibility. The profile can reuse the existing username and member data. A portfolio needs separate decisions for item selection, order, and the owner preview.
+- For a public portfolio, resolve each selected work against its current publication status at read time. Verify the certificate-sharing rules before exposing certificates. Test guest visibility, withdrawal, revocation, and owner preview before enabling any new public fields. Keep membership tier and identity verification visually distinct.
+- Start with owner-selected published works and reuse the public repository's published-work filter. Public certificate verification has an independent eligibility rule and can include an issued dossier before publication. Portfolio inclusion needs an explicit owner choice and a current sharing check. Use the existing member profile API test as the starting point for guest-response assertions.
+
+### Featured works design
+
+- Add a “Tác phẩm nổi bật” editor to the existing member profile. The owner selects up to six of their published works, moves entries up or down, removes entries, and previews the draft using the same card layout as the public profile. Keep the draft when saving fails. Hide the public section when there are no eligible entries.
+- Store the ordered work IDs against the existing community profile. Keep the default empty for existing accounts. A full replacement with an empty list clears the section. The proposed persistence is one new field on `community_profiles`, subject to migration approval. Public card details are read from their source records so changes to titles and slugs appear without resaving the portfolio.
+- Keep the current profile API contract stable. Use an additive public read endpoint scoped by username and owner endpoints for reading the saved selection and eligible works and replacing the selection. Apply the existing profile-write authentication and CSRF protections. Reject duplicates, oversized lists, and ineligible entries without saving a partial update or disclosing why a specific work belongs to another account.
+- Resolve the saved IDs in order against current ownership and public catalog eligibility on each public read. A withdrawn or deleted work disappears from both the public profile and its preview. An owner can review and remove unavailable entries in the editor. Keep private or unlisted works, dossier evidence, certificate details, and personal contact data out of the response.
+- After migration approval, implement the persistence and API together with focused backend coverage for empty profiles, ordering, replacement, ownership, guest visibility, and withdrawal. Then add the profile editor and verify keyboard reorder, failed saves, and preview on desktop and mobile Chrome. Cover images and featured certificates follow the featured-works slice.
+
+### Public profile editing and professional links
+
+- The existing editor explains that the introduction and professional information appear on the public profile after saving. The introduction links to that description for assistive technology.
+- The public profile displays valid HTTPS professional links even when older data contains malformed links, HTTP links, or URLs with embedded credentials. The display filter follows the existing write validator and leaves saved data intact.
+- Passed seven focused profile tests and frontend type checking.
+- The production build and three browser cases per Chrome profile passed on desktop and mobile with mocked API data. The added owner case checks public visibility guidance, valid link rendering with malformed legacy data, and viewport fit.
+- The backend guest-profile test confirms that the public biography appears after an edit and that the response leaves out the account email and phone fixture.
+
+### Community profile navigation and role indicator
+
+- The guest follow action now uses the same canonical profile path as sharing for its sign-in return link. The legacy route remains available for members without a public username.
+- The community administrator badge shows a shield beside the role label, avoiding the checkmark commonly associated with identity verification.
+- Passed 13 focused tests, frontend type checking, lint, and the production build. Chrome passed three cases each on desktop and mobile with mocked API data, including the sign-in return link after a username redirect.
+
+### Featured works migration and API
+
+- Alembic revision `0179_community_portfolio` adds `community_profiles.featured_work_ids` with an empty JSON array as the default for existing and new profiles. Downgrade removes the saved selections along with this field.
+- Authenticated owners can read and replace their ordered selection and paginate through eligible works. The public profile endpoint exposes IDs, slugs, and titles only and reevaluates catalog eligibility on every request. A work that becomes unavailable is omitted publicly and its ID stays visible to its owner for removal.
+- Verified upgrade and downgrade against SQLite fixtures and generated both PostgreSQL SQL scripts offline. Applying the migration to a live PostgreSQL instance remains pending.
+- The existing profile shows the public selection in the saved order and links each title to its published work. Profiles with an empty selection omit the section.
+- Passed 44 focused backend tests, 40 focused frontend tests, backend type checking, targeted lint, and the production frontend build. The next slice is the owner editor for selection, ordering, preview, and save.
+- Chrome passed three cases each on desktop and mobile with mocked API data, including the featured work link on the profile.
+
+### Featured works owner editor
+
+- The profile owner can select up to six eligible published works from a paginated list, reorder them with keyboard-accessible buttons, remove entries, and preview the same links shown publicly. Unavailable saved entries can be removed without exposing their details.
+- A failed save keeps the selection and order for retry. Cancel discards the draft and returns focus to the edit button. A successful save reloads the public selection.
+- Passed 42 profile and API client tests, targeted lint, and the production build.
+- Chrome passed three cases each on desktop and mobile with mocked API data. The owner scenario verifies selection, keyboard reorder, preview, save, refresh of the public selection, and viewport fit.
+
+### Account navigation to the public profile
+
+- The username settings panel links to the profile for the saved username. Editing a draft leaves the destination on the saved profile until the update succeeds. The account link, community profile card, and share action use the same path helper, including the legacy route for generated handles.
+- Passed 17 focused frontend tests, the production build, and five Chrome cases each on desktop and mobile with mocked API data.
+
+### Profile cover and featured certificate boundaries
+
+- Migration `0181_community_profile_cover` adds a private `COMMUNITY_COVER` media purpose and a unique, nullable profile media reference. The owner editor uploads, previews, replaces, and removes a JPEG, PNG, or WebP cover (5 MB maximum). Attachment requires the owner's active, inspected asset. The public delivery route checks that the asset is still the current profile cover and returns 404 after replacement or removal.
+- Public verification can accept a certificate before its associated work is published. For the first featured-certificate release, use an owner-selected certificate only when the corresponding work belongs to the owner, remains eligible for the public catalog, and currently exposes the certificate through `show_certificate`. Link to the public work details using public summary fields. Keep verification tokens, private PDF links, and dossier evidence out of the portfolio response.
+- Backend regression checks cover ownership, inspection status, upload limits, guest delivery, and cache invalidation after replacement, removal, or quarantine. Current ETags revalidate with `304`; stale ETags return `404`. The profile component test checks rendering and removal. Featured-certificate API regression covers revoked certificates, hidden/private/unlisted work, and turning off certificate display. The isolated desktop E2E retry reached the test but the API proxy reset before a result. A manual probe confirmed the mock API works alone; Next fails to create a fresh dev output folder or acquire its lock. Browser verification remains pending. The public-work QR token and certificate verification token have separate rules.
+- Migration `0181` passes a targeted SQLite upgrade/downgrade fixture and PostgreSQL offline SQL generation in both directions. The test checks empty portfolio defaults, the unique media reference, `ON DELETE SET NULL`, constraint restoration, and preservation of media as `AVATAR` on downgrade. It has not been applied to a live database.
+- The existing QR sharing and public dossier verification suites passed all 10 cases. Cover implementation details are in the [community profile cover handoff](handoffs/community-profile-cover.md). Rerun desktop/mobile coverage in an environment where Next can create and acquire its dev output lock.
+
+### Portfolio filter for publicly displayed certificates
+
+- The owner editor can filter eligible works to those currently displaying a certificate. Changing the filter resets pagination and keeps the draft selection. The filter returns the same work fields as the regular list.
+- The API excludes works without a displayed certificate, revoked certificates, and works that leave the public catalog. Tests cover these cases and check that the response omits verification token data.
+- The filter helps owners find works whose public details already show a certificate. A separate featured-certificate section still needs explicit owner selection and storage for that selection.
+- Passed two focused backend portfolio tests, 42 focused frontend tests, backend type checking, lint, the production build, and three Chrome cases each on desktop and mobile with mocked API data.
+
+### Featured certificate storage and public profile
+
+- Alembic revision `0180_featured_certificates` adds a separate ordered certificate selection. Existing profiles start empty. Upgrade and downgrade passed against SQLite fixtures, and PostgreSQL SQL was generated offline. The migration has yet to run on a live PostgreSQL instance.
+- Authenticated owners can read, replace, and clear up to six explicitly selected certificates using the new API. Eligible candidates are paginated. The public response resolves each certificate against its current linked work, its dossier, the owner's work eligibility, and the existing display and revocation checks. It includes only the selected certificate ID and the title and slug of the public work.
+- The public profile shows “Bằng xác lập nổi bật” when the API returns eligible entries. Each entry links to the existing public work details. The next slice is the owner editor for certificate selection, ordering, preview, and save.
+- Passed eight migration and database tests, two focused portfolio API tests, 43 focused frontend tests, and six desktop/mobile Chrome cases with mocked API data. Backend type checking, lint, and the frontend production build passed.
+
+### Featured certificate owner editor
+
+- The shared portfolio editor lets the owner select, reorder, remove, and preview up to six eligible certificates. Certificate candidates and saves use the dedicated certificate API. Opening one editor keeps the other closed until the active editor is closed or canceled.
+- A failed save preserves the certificate draft. A successful save refreshes the public certificate list. The featured-works selection stays independent.
+- Passed 44 focused frontend tests, targeted lint, frontend type checking, and the production build.
+- Three Chrome cases each passed on desktop and mobile with mocked API data, including independent saves for works and certificates and hiding the certificate section when the public API returns an empty list.
+
+### Advertising campaign analytics
+
+- The campaign report uses the campaign opened from the list for its title, status, placement, and delivery dates. It distinguishes booked dates from observed delivery dates and gives an approximate time remaining for an active campaign as of the latest metrics fetch.
+- The report uses API counts for deliveries, valid impressions, and valid clicks. CTR is unavailable until there are valid impressions. The metrics endpoint has no verified dossier-visit count. A failed refresh retains the last available figures with an explicit notice and a retry action.
+- Opening the report focuses its heading. Closing returns focus to the campaign that opened it. Passed 15 focused advertising tests, lint, the production build, and one Chrome case each on desktop and mobile with mocked API data.
+
+### Community quick profile links
+
+- The profile preview opened from Community and chat now shows up to two public featured works and two featured certificates. Each links to its current public work page. The preview reads the existing guest endpoints, so entries hidden by publication, display, or revocation rules stay out of the preview.
+- The APIs load only after the profile preview opens. The full profile link remains available for the complete portfolio.
+
+### AI assistant feasibility review
+
+- The project has no AI assistant interface, provider SDK, or assistant API. Existing public guide articles are available through the CMS guide API, with feedback collection already present. This supports a possible read-only guide-answering experiment without reading dossier records.
+- The current usefulness evidence is insufficient to justify an assistant. First classify guide feedback and support questions, then compare unresolved questions with the guide content. A future pilot could return short answers and direct links to published guides, with a clear fallback to the existing guide center.
+- An account-aware assistant would require server-side ownership checks and a strict allowlist of fields. Draft dossiers, uploaded evidence, contact and identity details, payment data, and other applicants' records must stay out of external model requests. AI must not make review decisions or trigger changes, payments, certificate issuance, or blockchain operations.
+- Cost cannot be estimated until a provider, request volume, response limits, and retention terms are selected. Review data handling and service costs before any provider integration. This is a feasibility assessment only and adds no AI feature.
+
+### Account settings recovery — 2026-11-30
+
+- Organization settings now provide an in-place retry when loading the
+  organization list fails. The focused regression covers recovery after the
+  retry succeeds.
+- Verified three account-settings component tests, targeted ESLint, Prettier,
+  and TypeScript. Authenticated browser validation remains part of the
+  staging/local-backend journey.
+
+### Secondary finance UX — 2026-11-30
+
+- Audited the member wallet and withdrawal recovery states. Initial wallet
+  loading errors, bank-account/settings errors, and withdrawal-history errors
+  already provide retry actions; no balance or withdrawal behavior changed.
+- Admin withdrawal list, detail, and settings errors already offer retries.
+  Payment-history detail and approved-dossier lookup now offer in-place retry
+  after read failures; payment decisions and payout behavior are unchanged.
+- Verified three payment-history and nine payment-request component tests,
+  targeted ESLint, Prettier, TypeScript, and `git diff --check`. Browser
+  verification could not run because `localhost:3000` refused the connection;
+  authenticated E2E remains pending.
+
+### Secondary admin recovery, nested landmarks, and pending E2E — 2026-11-30
+
+- Audited the remaining secondary admin, certificate, guide, search-analytics,
+  staff, affiliate, and community/event workspaces inside the dashboard shell.
+  Removed nested `<main>` landmarks across nine dashboard components and three
+  admin route pages so each route exposes a single top-level `<main>` from
+  `DashboardShell`.
+- Added in-place retry actions to query error states in
+  `AuditWorkspace`, `SearchAnalyticsDashboard`, `FeeManagementWorkspace`
+  (policies and waivers), `GuideArticleWorkspace` (articles and feedback),
+  `StaffAccountWorkspace`, `SimilarityCaseQueue`, `CertificateVersionQueue`,
+  `CertificateContentDrafts` (drafts and categories), and
+  `CertificateContentCorrection` (content and categories). Added focused
+  retry and no-nested-main regression cases beside the admin tests.
+- Local verification after these edits passed: 10 root repository checks,
+  backend `ruff check`, `next typegen && tsc --noEmit`, `eslint .`, all
+  1,255 frontend tests across 262 files (`--maxWorkers=2`), `next build`, and
+  `git diff --check`.
+- Mock-backed Playwright E2E passed on both desktop Chrome (7 passed, 1
+  mobile-only skip) and Pixel 7 mobile Chrome (8 passed) across
+  `community-profile.spec.ts` (including cover rendering and removal),
+  `account.spec.ts`, `payment.spec.ts`, `admin-fees.spec.ts`, and
+  `payment-lifecycle.spec.ts`.
+- Still pending outside local/mock verification: applying Alembic migrations
+  (`0143`, `0144`, `0179`, `0180`, `0181`) to PostgreSQL staging/production,
+  Docker/PostgreSQL concurrency tests (Docker Engine unavailable locally),
+  backend pytest execution in the Windows sandbox (pytest hung after
+  collection), real staging multi-role/MFA/PayOS/Cloudinary/blockchain E2E,
+  physical Safari/Android testing, Core Web Vitals measurement, real-user
+  usability sessions, and any future API-contract additions (dossier ID lookup
+  in the certificate library, AI assistant).

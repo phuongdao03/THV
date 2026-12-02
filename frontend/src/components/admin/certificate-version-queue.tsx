@@ -67,7 +67,17 @@ export function CertificateVersionQueue() {
   if (queue.error || !queue.data) {
     return (
       <Feedback title="Không thể tải yêu cầu cập nhật bằng" tone="error">
-        Vui lòng thử lại sau.
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>Vui lòng thử lại sau.</span>
+          <button
+            className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-50"
+            disabled={queue.isFetching}
+            onClick={() => void queue.refetch()}
+            type="button"
+          >
+            {queue.isFetching ? "Đang tải lại…" : "Thử lại"}
+          </button>
+        </div>
       </Feedback>
     );
   }

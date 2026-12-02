@@ -23,7 +23,11 @@ from app.modules.community.engagement_repository import (
 )
 from app.modules.community.engagement_schemas import (
     CommunityCommentRequest,
+    CommunityFeaturedCertificateData,
+    CommunityFeaturedCertificatesData,
     CommunityMemberProfileEditRequest,
+    CommunityPortfolioData,
+    CommunityPortfolioWorkData,
 )
 from app.modules.community.errors import (
     CommunityConflictError,
@@ -48,9 +52,18 @@ from app.modules.community.usernames import GENERATED_USERNAME, public_username
 from app.modules.engagement.errors import EngagementUnavailableError
 from app.modules.engagement.redis import RedisViewDeduplicator
 from app.modules.media.models import MediaAsset, MediaConfidentiality, MediaStatus
-from app.modules.media.types import AVATAR_IMAGE_MIME_TYPES, MediaPurpose
+from app.modules.media.types import (
+    AVATAR_IMAGE_MIME_TYPES,
+    COMMUNITY_COVER_IMAGE_MAX_BYTES,
+    COMMUNITY_COVER_IMAGE_MIME_TYPES,
+    MediaPurpose,
+)
 from app.modules.memberships.cycle import active_membership_cycle
 from app.modules.notifications.service import NotificationService
+from app.modules.public.catalog_repository import (
+    PublicWorkListRow,
+    PublicWorkRepository,
+)
 from app.modules.users.models import UserProfile
 
 _RelationT = TypeVar("_RelationT")
@@ -398,6 +411,194 @@ class CommunityEngagementService:
                 raise CommunityNotFoundError()
             return await self._member_view(record, viewer_user_id)
 
+    async def public_portfolio(self, username: str) -> list[CommunityPortfolioWorkData]:
+        async with self._session.begin():
+            record = await self._repository.get_member_by_username(username)
+            if record is None:
+                raise CommunityNotFoundError()
+            return await self._portfolio_works(
+                record.user.id,
+                [UUID(value) for value in record.profile.featured_work_ids],
+            )
+
+    async def own_portfolio(self, user_id: UUID) -> CommunityPortfolioData:
+        async with self._session.begin():
+            profile = await self._repository.get_profile(user_id)
+            ids = (
+                [UUID(value) for value in profile.featured_work_ids] if profile else []
+            )
+            return CommunityPortfolioData(
+                work_ids=ids, works=await self._portfolio_works(user_id, ids)
+            )
+
+    async def replace_portfolio(
+        self, user_id: UUID, ids: list[UUID]
+    ) -> CommunityPortfolioData:
+        async with self._session.begin():
+            works = await self._portfolio_works(user_id, ids)
+            if len(works) != len(ids):
+                raise CommunityValidationError()
+            profile = await self._ensure_community_profile(user_id)
+            profile.featured_work_ids = [str(value) for value in ids]
+            return CommunityPortfolioData(work_ids=ids, works=works)
+
+    async def _portfolio_works(
+        self, user_id: UUID, ids: list[UUID]
+    ) -> list[CommunityPortfolioWorkData]:
+        if not ids:
+            return []
+        entries, _ = await self._eligible_portfolio_works(
+            user_id, offset=0, limit=len(ids), work_ids=tuple(ids)
+        )
+        works = {entry.id: entry for entry in entries}
+        return [works[work_id] for work_id in ids if work_id in works]
+
+    async def eligible_portfolio_works(
+        self,
+        user_id: UUID,
+        *,
+        page: int,
+        page_size: int,
+        has_public_certificate: bool = False,
+    ) -> tuple[list[CommunityPortfolioWorkData], int]:
+        async with self._session.begin():
+            return await self._eligible_portfolio_works(
+                user_id,
+                offset=(page - 1) * page_size,
+                limit=page_size,
+                has_public_certificate=has_public_certificate,
+            )
+
+    async def _eligible_portfolio_works(
+        self,
+        user_id: UUID,
+        *,
+        offset: int,
+        limit: int,
+        work_ids: tuple[UUID, ...] | None = None,
+        has_public_certificate: bool = False,
+    ) -> tuple[list[CommunityPortfolioWorkData], int]:
+        rows, total = await self._list_eligible_catalog(
+            user_id,
+            offset=offset,
+            limit=limit,
+            work_ids=work_ids,
+            has_public_certificate=has_public_certificate,
+        )
+        return [
+            CommunityPortfolioWorkData(
+                id=row.work.id, slug=row.work.slug, title=row.work.title
+            )
+            for row in rows
+        ], total
+
+    async def public_featured_certificates(
+        self, username: str
+    ) -> list[CommunityFeaturedCertificateData]:
+        async with self._session.begin():
+            record = await self._repository.get_member_by_username(username)
+            if record is None:
+                raise CommunityNotFoundError()
+            ids = [UUID(value) for value in record.profile.featured_certificate_ids]
+            return await self._resolve_featured_certificates(record.user.id, ids)
+
+    async def own_featured_certificates(
+        self, user_id: UUID
+    ) -> CommunityFeaturedCertificatesData:
+        async with self._session.begin():
+            profile = await self._repository.get_profile(user_id)
+            ids = (
+                [UUID(value) for value in profile.featured_certificate_ids]
+                if profile
+                else []
+            )
+            return CommunityFeaturedCertificatesData(
+                certificate_ids=ids,
+                certificates=await self._resolve_featured_certificates(user_id, ids),
+            )
+
+    async def replace_featured_certificates(
+        self, user_id: UUID, ids: list[UUID]
+    ) -> CommunityFeaturedCertificatesData:
+        async with self._session.begin():
+            certificates = await self._resolve_featured_certificates(user_id, ids)
+            if len(certificates) != len(ids):
+                raise CommunityValidationError()
+            profile = await self._ensure_community_profile(user_id)
+            profile.featured_certificate_ids = [str(value) for value in ids]
+            return CommunityFeaturedCertificatesData(
+                certificate_ids=ids, certificates=certificates
+            )
+
+    async def eligible_featured_certificates(
+        self, user_id: UUID, *, page: int, page_size: int
+    ) -> tuple[list[CommunityFeaturedCertificateData], int]:
+        async with self._session.begin():
+            return await self._list_featured_certificate_candidates(
+                user_id, offset=(page - 1) * page_size, limit=page_size
+            )
+
+    async def _resolve_featured_certificates(
+        self, user_id: UUID, ids: list[UUID]
+    ) -> list[CommunityFeaturedCertificateData]:
+        if not ids:
+            return []
+        entries, _ = await self._list_featured_certificate_candidates(
+            user_id, offset=0, limit=len(ids), certificate_ids=tuple(ids)
+        )
+        indexed = {entry.id: entry for entry in entries}
+        return [indexed[item_id] for item_id in ids if item_id in indexed]
+
+    async def _list_featured_certificate_candidates(
+        self,
+        user_id: UUID,
+        *,
+        offset: int,
+        limit: int,
+        certificate_ids: tuple[UUID, ...] | None = None,
+    ) -> tuple[list[CommunityFeaturedCertificateData], int]:
+        rows, total = await self._list_eligible_catalog(
+            user_id,
+            offset=offset,
+            limit=limit,
+            has_public_certificate=True,
+            certificate_ids=certificate_ids,
+        )
+        return [
+            CommunityFeaturedCertificateData(
+                id=certificate_id, work_slug=row.work.slug, work_title=row.work.title
+            )
+            for row in rows
+            if (certificate_id := row.work.certificate_id) is not None
+        ], total
+
+    async def _list_eligible_catalog(
+        self,
+        user_id: UUID,
+        *,
+        offset: int,
+        limit: int,
+        work_ids: tuple[UUID, ...] | None = None,
+        has_public_certificate: bool = False,
+        certificate_ids: tuple[UUID, ...] | None = None,
+    ) -> tuple[tuple[PublicWorkListRow, ...], int]:
+        return await PublicWorkRepository(self._session).list_public_works(
+            query=None,
+            category_slug=None,
+            tag_slug=None,
+            organization_id=None,
+            published_from=None,
+            published_to=None,
+            sort="newest",
+            offset=offset,
+            limit=limit,
+            now=datetime.now(UTC),
+            owner_user_id=user_id,
+            work_ids=work_ids,
+            has_public_certificate=has_public_certificate,
+            certificate_ids=certificate_ids,
+        )
+
     async def member_directory(
         self,
         principal: AuthPrincipal,
@@ -486,6 +687,29 @@ class CommunityEngagementService:
                     or avatar.confidentiality is not MediaConfidentiality.PRIVATE
                 ):
                     raise CommunityValidationError()
+            cover_media_id = payload.cover_media_id
+            if (
+                "cover_media_id" in payload.model_fields_set
+                and cover_media_id is not None
+            ):
+                cover = await self._session.scalar(
+                    select(MediaAsset).where(MediaAsset.id == cover_media_id)
+                )
+                if (
+                    cover is None
+                    or cover.owner_user_id != principal.user_id
+                    or cover.purpose != MediaPurpose.COMMUNITY_COVER.value
+                    or cover.status is not MediaStatus.ACTIVE
+                    or cover.deleted_at is not None
+                    or cover.inspected_at is None
+                    or cover.mime_type not in COMMUNITY_COVER_IMAGE_MIME_TYPES
+                    or cover.bytes <= 0
+                    or cover.bytes > COMMUNITY_COVER_IMAGE_MAX_BYTES
+                    or cover.sha256 is None
+                    or cover.access_mode != "authenticated"
+                    or cover.confidentiality is not MediaConfidentiality.PRIVATE
+                ):
+                    raise CommunityValidationError()
             public_profile = await self._session.get(
                 UserProfile,
                 principal.user_id,
@@ -523,6 +747,8 @@ class CommunityEngagementService:
                             if avatar_media_id is not None
                             else None
                         )
+                    if "cover_media_id" in payload.model_fields_set:
+                        profile.cover_media_id = cover_media_id
                     if "bio" in payload.model_fields_set:
                         profile.bio = payload.bio
                     if "professional_title" in payload.model_fields_set:

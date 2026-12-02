@@ -77,7 +77,9 @@ export function DossierWorkflowTimeline({
                         ? "Cần bổ sung"
                         : stage.state === "stopped"
                           ? "Đã dừng"
-                          : "Chưa bắt đầu"}
+                          : stage.state === "unverified"
+                            ? "Chưa có dữ liệu xác nhận"
+                            : "Chưa bắt đầu"}
                 </p>
                 {stage.detail ? (
                   <p className="mt-1 whitespace-pre-wrap break-words text-sm">

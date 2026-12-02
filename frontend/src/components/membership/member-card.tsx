@@ -106,9 +106,18 @@ export function MemberCard({
           {membership.memberNumber}
         </p>
         <p>
-          {membership.expiresAt
-            ? `Hiệu lực đến ${new Date(membership.expiresAt).toLocaleDateString("vi-VN")}`
-            : "Thành viên cộng đồng"}
+          {membership.expiresAt ? (
+            <>
+              Hiệu lực đến{" "}
+              <time dateTime={membership.expiresAt}>
+                {new Date(membership.expiresAt).toLocaleDateString("vi-VN")}
+              </time>
+            </>
+          ) : membership.status === "FREE" ? (
+            "Hạng miễn phí"
+          ) : (
+            "Chưa có thông tin thời hạn"
+          )}
         </p>
       </div>
     </article>

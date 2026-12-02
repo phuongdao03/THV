@@ -78,6 +78,9 @@ describe("AdvertisingCampaignList", () => {
 
     expect(screen.getByText("Đang chờ duyệt nội dung")).toBeDefined();
     expect(
+      screen.getByText("Bạn có thể chọn lịch sau khi nội dung được duyệt."),
+    ).toBeDefined();
+    expect(
       screen.queryByRole("button", { name: "Chọn lịch quảng cáo" }),
     ).toBeNull();
   });
@@ -101,5 +104,31 @@ describe("AdvertisingCampaignList", () => {
     expect(
       screen.getByRole("button", { name: "Hoàn tất thanh toán" }),
     ).toBeDefined();
+  });
+
+  it("lets paid campaigns awaiting a replacement schedule select one", async () => {
+    const user = userEvent.setup();
+    const onScheduleCampaign = vi.fn();
+    render(
+      <AdvertisingCampaignList
+        campaigns={[
+          {
+            ...campaign,
+            status: "NEEDS_RESCHEDULE",
+            paymentStatus: "PAID",
+            bookingStartAt: "2026-10-25T03:00:00Z",
+          },
+        ]}
+        onCreateCampaign={vi.fn()}
+        onScheduleCampaign={onScheduleCampaign}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Chọn lịch thay thế" }),
+    );
+    expect(onScheduleCampaign).toHaveBeenCalledWith(campaign.id);
+    expect(
+      screen.queryByRole("button", { name: "Hoàn tất thanh toán" }),
+    ).toBeNull();
   });
 });

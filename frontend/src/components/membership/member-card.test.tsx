@@ -34,8 +34,31 @@ describe("membership cards", () => {
       expect(screen.getByRole("heading", { name: label })).toBeDefined();
       expect(screen.getByText("THV-123456789ABC")).toBeDefined();
       expect(
+        screen.getByText(
+          tier === "MEMBER" ? "Hạng miễn phí" : "Chưa có thông tin thời hạn",
+        ),
+      ).toBeDefined();
+      expect(
         screen.queryByText(/tổng điểm|đơn hàng|affiliate|tổng hoá đơn/i),
       ).toBeNull();
     },
   );
+
+  it("marks the server-provided expiration date", () => {
+    const expiresAt = "2027-01-01T00:00:00Z";
+    const { container } = render(
+      <MemberCard
+        name="Hội viên THV"
+        membership={{
+          tier: "SILVER",
+          memberNumber: "THV-123",
+          status: "ACTIVE",
+          expiresAt,
+        }}
+      />,
+    );
+    expect(container.querySelector("time")?.getAttribute("datetime")).toBe(
+      expiresAt,
+    );
+  });
 });

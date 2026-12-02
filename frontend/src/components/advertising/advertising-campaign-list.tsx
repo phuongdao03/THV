@@ -15,11 +15,11 @@ type AdvertisingCampaignListProps = {
   campaigns: AdvertisingCampaignSummary[];
   onCreateCampaign: () => void;
   onScheduleCampaign: (campaignId: string) => void;
-  onShowMetrics?: (campaignId: string) => void;
+  onShowMetrics?: (campaignId: string, trigger: HTMLButtonElement) => void;
   onEditCreative?: (campaignId: string) => void;
 };
 
-const campaignStatusLabels: Record<AdvertisingCampaignStatus, string> = {
+export const campaignStatusLabels: Record<AdvertisingCampaignStatus, string> = {
   DRAFT: "Bản nháp",
   PENDING_REVIEW: "Đang chờ duyệt nội dung",
   APPROVED: "Đã duyệt nội dung",
@@ -31,6 +31,14 @@ const campaignStatusLabels: Record<AdvertisingCampaignStatus, string> = {
   COMPLETED: "Đã kết thúc",
   CANCELLED: "Đã hủy",
   REJECTED: "Cần cập nhật nội dung",
+};
+
+const campaignGuidance: Partial<Record<AdvertisingCampaignStatus, string>> = {
+  PENDING_REVIEW: "Bạn có thể chọn lịch sau khi nội dung được duyệt.",
+  PENDING_PAYMENT: "Mở lệnh hiện tại để kiểm tra và hoàn tất thanh toán.",
+  SCHEDULED: "Quảng cáo sẽ bắt đầu theo lịch đã xác nhận.",
+  NEEDS_RESCHEDULE: "Chọn lịch thay thế cho lượt quảng bá này.",
+  ACTIVE: "Quảng cáo đang hiển thị. Bạn có thể xem số lượt phân phối.",
 };
 
 function formatDate(value: string): string {
@@ -101,13 +109,15 @@ export function AdvertisingCampaignList({
 
       <ul className="grid gap-4 xl:grid-cols-2">
         {campaigns.map((campaign) => {
-          const canSchedule =
-            campaign.status === "APPROVED" ||
-            campaign.status === "NEEDS_RESCHEDULE" ||
-            campaign.status === "PENDING_PAYMENT";
           const hasBooking = Boolean(
             campaign.bookingStartAt || campaign.paymentStatus === "PAID",
           );
+          const needsReschedule = campaign.status === "NEEDS_RESCHEDULE";
+          const awaitingPayment = campaign.status === "PENDING_PAYMENT";
+          const canSchedule =
+            needsReschedule ||
+            awaitingPayment ||
+            (campaign.status === "APPROVED" && !hasBooking);
           const scheduleLabel =
             campaign.status === "NEEDS_RESCHEDULE"
               ? "Chọn lịch thay thế"
@@ -115,9 +125,10 @@ export function AdvertisingCampaignList({
                 ? "Hoàn tất thanh toán"
                 : "Chọn lịch quảng cáo";
           const scheduledAt =
-            campaign.bookingStartAt ??
             campaign.actualStartAt ??
+            campaign.bookingStartAt ??
             campaign.desiredStartAt;
+          const guidance = campaignGuidance[campaign.status];
 
           return (
             <li key={campaign.id}>
@@ -138,11 +149,22 @@ export function AdvertisingCampaignList({
                 <p className="mt-1 text-sm text-[var(--theme-muted)]">
                   Hồ sơ gắn với quảng cáo · {campaign.placementName}
                 </p>
+                {guidance ? (
+                  <p className="mt-2 text-sm font-medium text-[var(--theme-text)]">
+                    {guidance}
+                  </p>
+                ) : null}
 
                 <dl className="mt-5 grid grid-cols-2 gap-3 border-y border-[var(--theme-border)] py-4 text-sm">
                   <div>
                     <dt className="text-xs text-[var(--theme-muted)]">
-                      Lịch chạy
+                      {campaign.actualStartAt
+                        ? "Đã bắt đầu lúc"
+                        : needsReschedule && campaign.bookingStartAt
+                          ? "Lịch trước đó"
+                          : campaign.bookingStartAt
+                            ? "Lịch đã chọn"
+                            : "Lịch mong muốn"}
                     </dt>
                     <dd className="mt-1 flex items-start gap-2 font-semibold text-[var(--theme-text)]">
                       <CalendarDays
@@ -175,17 +197,12 @@ export function AdvertisingCampaignList({
                 ) : null}
                 {campaign.paymentStatus === "PAID" ? (
                   <p className="mt-3 text-xs font-medium text-emerald-800">
-                    Đã thanh toán bằng số dư trong ví
-                  </p>
-                ) : hasBooking ? (
-                  <p className="mt-3 text-xs font-medium text-amber-800">
-                    Lịch đang giữ chỗ. Hoàn tất thanh toán để xác nhận.
+                    Đã xác nhận thanh toán
                   </p>
                 ) : null}
 
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {canSchedule &&
-                  (!hasBooking || campaign.status === "PENDING_PAYMENT") ? (
+                  {canSchedule ? (
                     <Button
                       onClick={() => onScheduleCampaign(campaign.id)}
                       variant="outline"
@@ -196,7 +213,9 @@ export function AdvertisingCampaignList({
                   ) : null}
                   {campaign.paymentStatus === "PAID" && onShowMetrics ? (
                     <Button
-                      onClick={() => onShowMetrics(campaign.id)}
+                      onClick={(event) =>
+                        onShowMetrics(campaign.id, event.currentTarget)
+                      }
                       variant="outline"
                     >
                       Xem hiệu quả{" "}

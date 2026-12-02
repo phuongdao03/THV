@@ -117,6 +117,29 @@ export function CheckoutVoucherSelector({
             )}
         </select>
       </label>
+      {order &&
+      quote.data?.selectedVoucherId &&
+      quote.data.currentPayableVnd != null ? (
+        <dl
+          className="space-y-1 text-[var(--theme-muted)]"
+          aria-label="Chi tiết ưu đãi đã áp dụng"
+        >
+          <div className="flex justify-between gap-3">
+            <dt>Phí trước ưu đãi</dt>
+            <dd>{formatVnd(quote.data.originalVnd)}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt>Giảm từ ưu đãi</dt>
+            <dd>
+              {formatVnd(quote.data.originalVnd - quote.data.currentPayableVnd)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-3 font-semibold text-[var(--theme-text)]">
+            <dt>Còn phải thanh toán</dt>
+            <dd>{formatVnd(quote.data.currentPayableVnd)}</dd>
+          </div>
+        </dl>
+      ) : null}
       {quote.isPending && <p role="status">Đang tìm ưu đãi phù hợp…</p>}
       {(quote.isError || apply.isError) && (
         <p role="alert">

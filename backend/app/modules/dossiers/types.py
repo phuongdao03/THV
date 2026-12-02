@@ -32,6 +32,7 @@ class DossierChanges:
     slug: str | None = None
     summary: str | None = None
     visibility: DossierVisibility | None = None
+    form_data: dict[str, Any] | None = None
     provided_fields: frozenset[str] = frozenset()
 
 
@@ -77,6 +78,15 @@ class DossierView:
 class DossierPage:
     items: tuple[DossierView, ...]
     total: int
+
+
+@dataclass(frozen=True, slots=True)
+class DossierSummaryView:
+    total: int
+    action_needed: int
+    in_progress: int
+    completed: int
+    by_status: dict[str, int]
 
 
 @dataclass(frozen=True, slots=True)

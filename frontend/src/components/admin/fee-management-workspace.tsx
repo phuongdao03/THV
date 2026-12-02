@@ -302,9 +302,19 @@ export function FeeManagementWorkspace({
             </p>
           ) : null}
           {policies.isError ? (
-            <p role="alert" className="text-sm text-red-700">
-              Không tải được chính sách phí. Hãy thử tải lại trang.
-            </p>
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+              role="alert"
+            >
+              <p>Không tải được chính sách phí.</p>
+              <Button
+                disabled={policies.isFetching}
+                onClick={() => void policies.refetch()}
+                variant="outline"
+              >
+                {policies.isFetching ? "Đang tải lại…" : "Thử lại"}
+              </Button>
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -516,7 +526,19 @@ export function FeeManagementWorkspace({
           ) : policies.isPending ? (
             <p aria-busy="true">Đang tải chính sách phí…</p>
           ) : policies.isError ? (
-            <p role="alert">Không tải được danh sách chính sách phí.</p>
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+              role="alert"
+            >
+              <p>Không tải được danh sách chính sách phí.</p>
+              <Button
+                disabled={policies.isFetching}
+                onClick={() => void policies.refetch()}
+                variant="outline"
+              >
+                {policies.isFetching ? "Đang tải lại…" : "Thử lại"}
+              </Button>
+            </div>
           ) : null}
         </section>
       ) : null}
@@ -582,7 +604,19 @@ export function FeeManagementWorkspace({
               <p aria-busy="true">Đang tải yêu cầu miễn phí…</p>
             ) : null}
             {waivers.isError ? (
-              <p role="alert">Không tải được danh sách miễn phí.</p>
+              <div
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+                role="alert"
+              >
+                <p>Không tải được danh sách miễn phí.</p>
+                <Button
+                  disabled={waivers.isFetching}
+                  onClick={() => void waivers.refetch()}
+                  variant="outline"
+                >
+                  {waivers.isFetching ? "Đang tải lại…" : "Thử lại"}
+                </Button>
+              </div>
             ) : null}
             {waivers.data?.length ? (
               <ul className="divide-y divide-[var(--theme-border)] rounded-xl border border-[var(--theme-border)] px-4">

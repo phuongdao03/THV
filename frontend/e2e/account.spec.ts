@@ -62,3 +62,19 @@ test("account page presents profile and permission-aware organization UI", async
   ).toBeVisible();
   await expect(page.getByText("member@tinhhoaviet.org.vn")).toBeVisible();
 });
+
+test("account settings link to the saved public profile", async ({ page }) => {
+  await page.route("**/api/v1/community/members/me", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: { username: "lan_anh" },
+        meta: { requestId: "account-public-profile" },
+      },
+    }),
+  );
+  await page.goto("/account");
+  const publicProfile = page.getByRole("link", { name: "Xem hồ sơ công khai" });
+  await expect(publicProfile).toBeVisible();
+  await expect(publicProfile).toHaveAttribute("href", "/u/lan_anh");
+});

@@ -29,6 +29,12 @@ export function DashboardOverview() {
     enabled: isUser,
     staleTime: 30_000,
   });
+  const summary = useQuery({
+    queryKey: dossierKeys.summary(),
+    queryFn: () => dossierApi.summary(),
+    enabled: isUser && typeof dossierApi.summary === "function",
+    staleTime: 30_000,
+  });
   if (!isUser) {
     const roleDashboard = (
       <RoleDashboardOverview
@@ -165,7 +171,17 @@ export function DashboardOverview() {
                   <p className="mt-1 text-sm text-neutral-500">
                     Tiếp tục đúng nơi bạn đang dở.
                   </p>
-                  {dossiers.data ? (
+                  {summary.data ? (
+                    <div className="mt-2 flex flex-wrap gap-2 text-xs font-semibold text-[var(--theme-muted)]">
+                      <span>Tổng cộng {summary.data.total} hồ sơ</span>
+                      <span>·</span>
+                      <span>Cần xử lý: {summary.data.actionNeeded}</span>
+                      <span>·</span>
+                      <span>Đang xử lý: {summary.data.inProgress}</span>
+                      <span>·</span>
+                      <span>Hoàn tất: {summary.data.completed}</span>
+                    </div>
+                  ) : dossiers.data ? (
                     <p className="mt-1 text-sm text-[var(--theme-muted)]">
                       Tổng cộng {dossiers.data.meta.total} hồ sơ
                     </p>

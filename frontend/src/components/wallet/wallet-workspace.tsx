@@ -16,6 +16,15 @@ import { WalletWithdrawalWorkspace } from "@/components/wallet/wallet-withdrawal
 import { formatVnd, walletKey } from "@/lib/wallet/summary";
 export { formatVnd, walletKey } from "@/lib/wallet/summary";
 
+const topupStatusLabels = new Map([
+  ["PENDING", "Chờ thanh toán"],
+  ["PROCESSING", "Đang xác nhận thanh toán"],
+  ["PAID", "Đã nạp thành công"],
+  ["FAILED", "Nạp tiền thất bại"],
+  ["CANCELLED", "Đã hủy"],
+  ["EXPIRED", "Đã hết hạn"],
+]);
+
 export function WalletWorkspace({
   returnTo,
   previewData,
@@ -427,29 +436,46 @@ export function WalletWorkspace({
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-[var(--theme-border)]">
-            {data.topups.map((item) => (
-              <li
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-4"
-              >
-                <div>
-                  <p className="font-semibold">{formatVnd(item.amountMinor)}</p>
-                  <p className="mt-1 text-sm text-[var(--theme-muted)]">
-                    {item.status === "PAID"
-                      ? "Đã nạp thành công"
-                      : item.status === "FAILED"
-                        ? "Nạp tiền thất bại"
-                        : item.status === "CANCELLED"
-                          ? "Đã hủy"
-                          : item.status === "EXPIRED"
-                            ? "Đã hết hạn"
-                            : "Chờ xác minh thanh toán"}{" "}
-                    · {item.orderCode}
-                  </p>
-                </div>
-                {["PENDING", "PROCESSING"].includes(item.status) && (
-                  <div className="flex flex-wrap gap-2">
-                    {["PENDING", "PROCESSING"].includes(item.status) && (
+            {data.topups.map((item) => {
+              const active =
+                item.status === "PENDING" || item.status === "PROCESSING";
+              const timestamp =
+                item.status === "PAID"
+                  ? item.paidAt
+                  : active || item.status === "EXPIRED"
+                    ? item.expiresAt
+                    : null;
+              return (
+                <li
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-4"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold">
+                      {formatVnd(item.amountMinor)}
+                    </p>
+                    <p className="mt-1 flex flex-wrap gap-x-3 text-sm">
+                      <span className="font-semibold">
+                        {topupStatusLabels.get(item.status) ??
+                          "Chưa rõ trạng thái"}
+                      </span>
+                      <span className="break-all text-[var(--theme-muted)]">
+                        {item.orderCode}
+                      </span>
+                    </p>
+                    {timestamp ? (
+                      <p className="mt-1 text-xs text-[var(--theme-muted)]">
+                        {item.status === "PAID"
+                          ? "Ghi nhận lúc "
+                          : "Hết hạn lúc "}
+                        <time dateTime={timestamp}>
+                          {new Date(timestamp).toLocaleString("vi-VN")}
+                        </time>
+                      </p>
+                    ) : null}
+                  </div>
+                  {active && (
+                    <div className="flex flex-wrap gap-2">
                       <Button
                         variant="outline"
                         disabled={Boolean(previewData) || resume.isPending}
@@ -459,19 +485,19 @@ export function WalletWorkspace({
                           ? "Đang tải…"
                           : "Hiện mã QR"}
                       </Button>
-                    )}
-                    <Button
-                      variant="outline"
-                      disabled={Boolean(previewData) || reconcile.isPending}
-                      onClick={() => reconcile.mutate(item.id)}
-                    >
-                      <RefreshCw aria-hidden="true" className="size-4" /> Kiểm
-                      tra
-                    </Button>
-                  </div>
-                )}
-              </li>
-            ))}
+                      <Button
+                        variant="outline"
+                        disabled={Boolean(previewData) || reconcile.isPending}
+                        onClick={() => reconcile.mutate(item.id)}
+                      >
+                        <RefreshCw aria-hidden="true" className="size-4" /> Kiểm
+                        tra
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
         {reconcile.isError && (

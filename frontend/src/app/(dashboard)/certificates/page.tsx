@@ -2,13 +2,22 @@ import { BadgeCheck } from "lucide-react";
 
 import { CertificateList } from "@/components/certificates/certificate-list";
 
+const uuidPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export default async function CertificatesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; dossierId?: string }>;
 }) {
-  const { page: rawPage } = await searchParams;
-  const page = Math.max(1, Number(rawPage) || 1);
+  const { page: rawPage, dossierId: rawDossierId } = await searchParams;
+  const requestedPage = Number(rawPage);
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? requestedPage
+      : 1;
+  const dossierId =
+    rawDossierId && uuidPattern.test(rawDossierId) ? rawDossierId : undefined;
   return (
     <div className="mx-auto max-w-7xl space-y-7">
       <header>
@@ -22,7 +31,7 @@ export default async function CertificatesPage({
           Quản lý bản PDF riêng tư và mở thông tin kiểm tra của từng tài sản.
         </p>
       </header>
-      <CertificateList page={page} />
+      <CertificateList dossierId={dossierId} page={page} />
     </div>
   );
 }

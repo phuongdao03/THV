@@ -6316,6 +6316,10 @@ html[data-theme="dark"] .dashboard-main .text-neutral-600 {
   color: var(--theme-text) !important;
 }
 
+.dashboard-main .text-neutral-500 {
+  color: var(--theme-muted);
+}
+
 html[data-theme="dark"] .dashboard-main .text-neutral-500,
 html[data-theme="dark"] .dashboard-main .text-neutral-400 {
   color: var(--theme-muted) !important;

@@ -23,7 +23,7 @@ export function AdminAffiliateWorkspace() {
   const canAccess = canManageProfiles || canReviewCommissions || canManageRules;
 
   return (
-    <main className="workspace-screen mx-auto max-w-6xl space-y-7 pb-12">
+    <div className="workspace-screen mx-auto max-w-6xl space-y-7 pb-12">
       <WorkspacePageHeader
         description="Tra cứu hồ sơ giới thiệu, duyệt hoa hồng và quản lý chính sách chi trả."
         icon={UsersRound}
@@ -44,6 +44,6 @@ export function AdminAffiliateWorkspace() {
           {canManageRules ? <AdminAffiliateRules /> : null}
         </div>
       )}
-    </main>
+    </div>
   );
 }

@@ -6,7 +6,11 @@
     "incremental": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "module": "esnext",
     "moduleResolution": "bundler",
     "noEmit": true,
@@ -14,7 +18,9 @@
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": true,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": [
+        "./src/*"
+      ]
     },
     "plugins": [
       {
@@ -122,7 +128,26 @@
     ".next-e2e-refresh-check/types/**/*.ts",
     ".next-e2e-refresh-check/dev/types/**/*.ts",
     ".next-e2e-vouchers-manual/types/**/*.ts",
-    ".next-e2e-vouchers-manual/dev/types/**/*.ts"
+    ".next-e2e-vouchers-manual/dev/types/**/*.ts",
+    ".next-e2e-profile-cover/types/**/*.ts",
+    ".next-e2e-profile-cover/dev/types/**/*.ts",
+    ".next-build-community-cover/types/**/*.ts",
+    ".next-build-community-cover/dev/types/**/*.ts",
+    ".next-e2e-isolated/types/**/*.ts",
+    ".next-e2e-isolated/dev/types/**/*.ts",
+    ".next-e2e-isolated-2/types/**/*.ts",
+    ".next-e2e-isolated-2/dev/types/**/*.ts",
+    ".next-e2e-final/types/**/*.ts",
+    ".next-e2e-final/dev/types/**/*.ts",
+    ".next-e2e-verify/types/**/*.ts",
+    ".next-e2e-verify/dev/types/**/*.ts",
+    ".next-e2e-verify2/types/**/*.ts",
+    ".next-e2e-verify2/dev/types/**/*.ts"
   ],
-  "exclude": ["node_modules", ".next-*", "playwright-report", "test-results"]
+  "exclude": [
+    "node_modules",
+    ".next-*",
+    "playwright-report",
+    "test-results"
+  ]
 }

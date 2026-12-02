@@ -8,6 +8,14 @@ import { CommunityMemberProfile } from "@/components/community/community-member-
 
 const api = vi.hoisted(() => ({
   profile: vi.fn(),
+  portfolio: vi.fn(),
+  featuredCertificates: vi.fn(),
+  ownFeaturedCertificates: vi.fn(),
+  eligibleFeaturedCertificates: vi.fn(),
+  saveFeaturedCertificates: vi.fn(),
+  ownPortfolio: vi.fn(),
+  eligiblePortfolioWorks: vi.fn(),
+  savePortfolio: vi.fn(),
   posts: vi.fn(),
   follow: vi.fn(),
   unfollow: vi.fn(),
@@ -15,7 +23,9 @@ const api = vi.hoisted(() => ({
   followers: vi.fn(),
   following: vi.fn(),
 }));
-const auth = vi.hoisted(() => ({ user: { id: "viewer-1" } }));
+const auth = vi.hoisted((): { user: { id: string } | null } => ({
+  user: { id: "viewer-1" },
+}));
 
 vi.mock("@/lib/api/client", () => ({ communityMemberApi: api }));
 vi.mock("@/lib/auth/user-context", () => ({
@@ -61,6 +71,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.user = { id: "viewer-1" };
   api.profile.mockResolvedValue(member);
+  api.portfolio.mockResolvedValue([]);
+  api.featuredCertificates.mockResolvedValue([]);
+  api.ownPortfolio.mockResolvedValue({ workIds: [], works: [] });
+  api.eligiblePortfolioWorks.mockResolvedValue({
+    data: [],
+    meta: { page: 1, pageSize: 20, total: 0 },
+  });
   api.posts.mockResolvedValue({
     success: true,
     data: [memberPost],
@@ -100,6 +117,234 @@ beforeEach(() => {
 });
 
 describe("CommunityMemberProfile", () => {
+  it("saves featured certificate IDs independently and keeps the draft on error", async () => {
+    auth.user = { id: member.id };
+    const first = {
+      id: "certificate-1",
+      workSlug: "gom-lang",
+      workTitle: "Gốm làng",
+    };
+    const second = {
+      id: "certificate-2",
+      workSlug: "son-mai",
+      workTitle: "Sơn mài",
+    };
+    api.ownFeaturedCertificates.mockResolvedValue({
+      certificateIds: [first.id],
+      certificates: [first],
+    });
+    api.eligibleFeaturedCertificates.mockResolvedValue({
+      data: [first, second],
+      meta: { page: 1, pageSize: 20, total: 2 },
+    });
+    api.saveFeaturedCertificates
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockImplementationOnce(async () => {
+        api.featuredCertificates.mockResolvedValue([second, first]);
+        return {
+          certificateIds: [second.id, first.id],
+          certificates: [second, first],
+        };
+      });
+
+    const user = userEvent.setup();
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Chỉnh sửa bằng xác lập nổi bật",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Chọn: Sơn mài" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Đưa lên: Sơn mài" }));
+    await user.click(
+      screen.getByRole("button", { name: "Xem trước bằng xác lập" }),
+    );
+    const save = screen.getByRole("button", {
+      name: "Lưu bằng xác lập nổi bật",
+    });
+    await user.click(save);
+    expect(await screen.findByText(/bản nháp vẫn còn/i)).toBeDefined();
+    expect(
+      screen.getByRole("link", { name: "Sơn mài" }).getAttribute("href"),
+    ).toBe("/works/son-mai");
+    await user.click(save);
+    await screen.findByText("Đã lưu bằng xác lập nổi bật.");
+    expect(api.saveFeaturedCertificates).toHaveBeenNthCalledWith(2, [
+      second.id,
+      first.id,
+    ]);
+    expect(api.savePortfolio).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("heading", { name: "Bằng xác lập nổi bật" }),
+    ).toBeDefined();
+  });
+
+  it("links featured certificates to their public work pages", async () => {
+    auth.user = null;
+    api.featuredCertificates.mockResolvedValue([
+      { id: "certificate", workSlug: "gom-lang", workTitle: "Gốm làng" },
+    ]);
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+
+    await screen.findByRole("heading", { name: "Bằng xác lập nổi bật" });
+    expect(
+      screen.getByRole("link", { name: "Gốm làng" }).getAttribute("href"),
+    ).toBe("/works/gom-lang");
+  });
+
+  it("keeps the preview order after a failed save and publishes after retry", async () => {
+    auth.user = { id: member.id };
+    const first = { id: "first", slug: "art-first", title: "Nghề thứ nhất" };
+    const second = { id: "second", slug: "art-second", title: "Nghề thứ hai" };
+    api.ownPortfolio.mockResolvedValue({ workIds: [first.id], works: [first] });
+    api.eligiblePortfolioWorks.mockResolvedValue({
+      data: [first, second],
+      meta: { page: 1, pageSize: 20, total: 2 },
+    });
+    api.savePortfolio
+      .mockRejectedValueOnce(new Error("temporary"))
+      .mockImplementationOnce(async () => {
+        api.portfolio.mockResolvedValue([second, first]);
+        return { workIds: [second.id, first.id], works: [second, first] };
+      });
+
+    const user = userEvent.setup();
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+    await user.click(
+      await screen.findByRole("button", { name: "Chỉnh sửa tác phẩm nổi bật" }),
+    );
+    const certificateFilter = await screen.findByRole("checkbox", {
+      name: "Có bằng xác lập đang hiển thị công khai",
+    });
+    await user.click(certificateFilter);
+    expect(api.eligiblePortfolioWorks).toHaveBeenLastCalledWith(
+      1,
+      true,
+      expect.any(AbortSignal),
+    );
+    await user.click(certificateFilter);
+    await user.click(
+      await screen.findByRole("button", { name: "Chọn: Nghề thứ hai" }),
+    );
+    const move = screen.getByRole("button", { name: "Đưa lên: Nghề thứ hai" });
+    move.focus();
+    await user.keyboard("{Enter}");
+    await user.click(
+      screen.getByRole("button", { name: "Xem trước tác phẩm" }),
+    );
+    const save = screen.getByRole("button", { name: "Lưu tác phẩm nổi bật" });
+    await user.click(save);
+    expect(await screen.findByText(/bản nháp vẫn còn/i)).toBeDefined();
+    expect(
+      screen
+        .getAllByRole("link", { name: /^Nghề thứ/ })
+        .map((link) => link.textContent),
+    ).toEqual([second.title, first.title]);
+    await user.click(save);
+    expect(await screen.findByText("Đã lưu tác phẩm nổi bật.")).toBeDefined();
+    expect(api.savePortfolio).toHaveBeenNthCalledWith(2, [second.id, first.id]);
+    expect(
+      await screen.findByRole("heading", {
+        name: "Tác phẩm nổi bật",
+      }),
+    ).toBeDefined();
+  });
+
+  it("discards changes and restores focus without saving", async () => {
+    auth.user = { id: member.id };
+    api.ownPortfolio.mockResolvedValue({ workIds: ["withdrawn"], works: [] });
+    const user = userEvent.setup();
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+    const trigger = await screen.findByRole("button", {
+      name: "Chỉnh sửa tác phẩm nổi bật",
+    });
+    await user.click(trigger);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Bỏ chọn: Tác phẩm không còn công khai",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Hủy thay đổi" }));
+    expect(document.activeElement).toBe(trigger);
+    expect(api.savePortfolio).not.toHaveBeenCalled();
+    await user.click(trigger);
+    expect(
+      await screen.findByText("Tác phẩm không còn công khai", { exact: true }),
+    ).toBeDefined();
+  });
+
+  it("shows only the works returned for the public portfolio, in saved order", async () => {
+    api.portfolio.mockResolvedValue([
+      { id: "second", slug: "second-work", title: "Nghề thứ hai" },
+      { id: "first", slug: "first-work", title: "Nghề thứ nhất" },
+    ]);
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+
+    await screen.findByRole("heading", { name: "Tác phẩm nổi bật" });
+    expect(
+      screen
+        .getAllByRole("link", { name: /^Nghề thứ/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/works/second-work", "/works/first-work"]);
+  });
+
+  it("returns guests to the canonical profile after signing in to follow", async () => {
+    auth.user = null;
+    render(<CommunityMemberProfile username="lan-anh" vanityRoute />, {
+      wrapper,
+    });
+    const signIn = await screen.findByRole("link", {
+      name: "Đăng nhập để theo dõi",
+    });
+
+    expect(signIn.getAttribute("href")).toBe("/login?next=%2Fu%2Flan-anh");
+    expect(
+      screen.queryByRole("button", { name: "Chỉnh sửa tác phẩm nổi bật" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Chỉnh sửa bằng xác lập nổi bật" }),
+    ).toBeNull();
+    expect(api.ownPortfolio).not.toHaveBeenCalled();
+  });
+
+  it("keeps valid professional links visible when legacy links are invalid", async () => {
+    api.profile.mockResolvedValue({
+      ...member,
+      professionalLinks: [
+        "old-profile",
+        "http://legacy.example",
+        "https://user:secret@private.example",
+        "https://studio.example/works",
+      ],
+    });
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+
+    expect(
+      (
+        await screen.findByRole("link", { name: "studio.example" })
+      ).getAttribute("href"),
+    ).toBe("https://studio.example/works");
+    expect(screen.queryByRole("link", { name: /legacy|private/ })).toBeNull();
+  });
+
+  it("explains public visibility before the owner edits their introduction", async () => {
+    auth.user = { id: member.id };
+    const user = userEvent.setup();
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+    await user.click(
+      await screen.findByRole("button", { name: "Chỉnh sửa hồ sơ" }),
+    );
+
+    expect(
+      screen.getByRole("textbox", {
+        name: "Giới thiệu",
+        description: /hiển thị trên hồ sơ công khai/i,
+      }),
+    ).toBeDefined();
+  });
+
   it("shows the safe community profile, published posts, and follow state", async () => {
     const user = userEvent.setup();
     render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
@@ -139,6 +384,33 @@ describe("CommunityMemberProfile", () => {
     await user.click(screen.getByRole("button", { name: "Chia sẻ hồ sơ" }));
     expect(await navigator.clipboard.readText()).toBe(
       new URL("/u/lan-anh", window.location.origin).href,
+    );
+  });
+
+  it("renders a profile cover and saves its removal", async () => {
+    const user = userEvent.setup();
+    auth.user = { id: member.id };
+    api.profile.mockResolvedValue({
+      ...member,
+      coverUrl: "/api/v1/community/covers/cover-1",
+    });
+    render(<CommunityMemberProfile username="lan-anh" />, { wrapper });
+
+    await screen.findByRole("heading", { name: "Lan Anh" });
+    expect(
+      document.querySelector(
+        'img[src^="/api/v1/community/covers/cover-1?width=1440"]',
+      ),
+    ).not.toBeNull();
+
+    await user.click(
+      screen.getByRole("button", { name: "Chỉnh sửa hồ sơ" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Xóa ảnh bìa" }));
+    await user.click(screen.getByRole("button", { name: "Lưu hồ sơ" }));
+
+    expect(api.updateProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ coverMediaId: null }),
     );
   });
 

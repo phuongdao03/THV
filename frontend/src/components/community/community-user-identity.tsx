@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, X } from "lucide-react";
+import { Shield, X } from "lucide-react";
 import Link from "next/link";
 import {
   useId,
@@ -86,9 +86,7 @@ export function CommunityProfilePreview({
   const trigger = useRef<HTMLAnchorElement>(null);
   const titleId = useId();
   const href = `/community/members/${encodeURIComponent(user.username)}`;
-  const profileHref = hasPublicUsername(user.username)
-    ? `/u/${encodeURIComponent(user.username)}`
-    : href;
+  const profileHref = communityProfileHref(user.username);
 
   function show(event: MouseEvent<HTMLAnchorElement>) {
     const element = panel.current;
@@ -194,6 +192,22 @@ function CommunityPreviewDetails({
     queryFn: ({ signal }) => communityMemberApi.profile(user.username, signal),
     staleTime: 30_000,
   });
+  const portfolio = useQuery({
+    queryKey: ["community", "member-portfolio", user.username],
+    queryFn: ({ signal }) =>
+      communityMemberApi.portfolio(user.username, signal),
+    enabled: profile.isSuccess,
+    staleTime: 30_000,
+    gcTime: 0,
+  });
+  const featuredCertificates = useQuery({
+    queryKey: ["community", "member-featured-certificates", user.username],
+    queryFn: ({ signal }) =>
+      communityMemberApi.featuredCertificates(user.username, signal),
+    enabled: profile.isSuccess,
+    staleTime: 30_000,
+    gcTime: 0,
+  });
   const member = profile.data;
   const identity = member ?? user;
   const staff = isMembershipStaffIdentity(identity);
@@ -220,6 +234,50 @@ function CommunityPreviewDetails({
         <>
           {member.bio ? (
             <p className="line-clamp-3 break-words">{member.bio}</p>
+          ) : null}
+          {portfolio.data?.length || featuredCertificates.data?.length ? (
+            <div className="space-y-2">
+              {portfolio.data?.length ? (
+                <div>
+                  <h3 className="text-xs font-semibold text-[var(--theme-muted)]">
+                    Tác phẩm nổi bật
+                  </h3>
+                  <ul className="mt-1 space-y-1">
+                    {portfolio.data.slice(0, 2).map((work) => (
+                      <li key={work.id}>
+                        <Link
+                          className="block min-h-9 content-center break-words font-medium text-[var(--theme-accent)] underline underline-offset-2 [overflow-wrap:anywhere]"
+                          href={`/works/${encodeURIComponent(work.slug)}`}
+                        >
+                          {work.title}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {featuredCertificates.data?.length ? (
+                <div>
+                  <h3 className="text-xs font-semibold text-[var(--theme-muted)]">
+                    Bằng xác lập nổi bật
+                  </h3>
+                  <ul className="mt-1 space-y-1">
+                    {featuredCertificates.data
+                      .slice(0, 2)
+                      .map((certificate) => (
+                        <li key={certificate.id}>
+                          <Link
+                            className="block min-h-9 content-center break-words font-medium text-[var(--theme-accent)] underline underline-offset-2 [overflow-wrap:anywhere]"
+                            href={`/works/${encodeURIComponent(certificate.workSlug)}`}
+                          >
+                            {certificate.workTitle}
+                          </Link>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
           ) : null}
           <p className="text-[var(--theme-muted)]">
             {member.publishedPostCount} bài viết · {member.followerCount} người
@@ -291,6 +349,11 @@ export function hasPublicUsername(
   username?: string | null,
 ): username is string {
   return Boolean(username && !/^member-[0-9a-f]{32}$/i.test(username));
+}
+
+export function communityProfileHref(username: string): string {
+  const prefix = hasPublicUsername(username) ? "/u" : "/community/members";
+  return `${prefix}/${encodeURIComponent(username)}`;
 }
 
 export function CommunityMembershipBadge({
@@ -371,7 +434,7 @@ export function CommunityRoleBadge({
           : "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[var(--theme-border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--theme-muted)]"
       }
     >
-      {isAdmin ? <BadgeCheck aria-hidden="true" className="size-3.5" /> : null}
+      {isAdmin ? <Shield aria-hidden="true" className="size-3.5" /> : null}
       {roleLabel}
     </span>
   );

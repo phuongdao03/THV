@@ -240,7 +240,9 @@ describe("DossierCreateForm", () => {
         "Tác phẩm được sáng tạo và lưu hồ sơ theo từng phiên bản.",
       ),
     ).toBeDefined();
-    expect(screen.getByText(/các mục này chưa thể chỉnh sửa/)).toBeDefined();
+    expect(
+      screen.getByText(/Bạn vẫn có thể chỉnh sửa lại các mục này/),
+    ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "Tạo hồ sơ nháp" }));
 
     expect(createMock.mock.calls[0]?.[0]).toEqual(

@@ -39,6 +39,8 @@ from app.modules.community.models import (
 from app.modules.media.models import MediaAsset, MediaConfidentiality, MediaStatus
 from app.modules.media.types import (
     AVATAR_IMAGE_MIME_TYPES,
+    COMMUNITY_COVER_IMAGE_MAX_BYTES,
+    COMMUNITY_COVER_IMAGE_MIME_TYPES,
     COMMUNITY_POST_IMAGE_MAX_BYTES,
     COMMUNITY_POST_IMAGE_MAX_COUNT,
     COMMUNITY_POST_IMAGE_MIME_TYPES,
@@ -648,6 +650,32 @@ class CommunityRepository:
                 MediaAsset.mime_type.in_(AVATAR_IMAGE_MIME_TYPES),
                 MediaAsset.bytes > 0,
                 MediaAsset.bytes <= self._avatar_max_bytes,
+                MediaAsset.sha256.is_not(None),
+                MediaAsset.access_mode == "authenticated",
+                MediaAsset.confidentiality == MediaConfidentiality.PRIVATE,
+            )
+        )
+        return cast(MediaAsset | None, await self._session.scalar(statement.limit(1)))
+
+    async def get_deliverable_community_cover(
+        self,
+        media_id: UUID,
+    ) -> MediaAsset | None:
+        statement = (
+            select(MediaAsset)
+            .join(User, User.id == MediaAsset.owner_user_id)
+            .join(CommunityProfile, CommunityProfile.user_id == User.id)
+            .where(
+                MediaAsset.id == media_id,
+                User.status == UserStatus.ACTIVE,
+                CommunityProfile.cover_media_id == MediaAsset.id,
+                MediaAsset.purpose == MediaPurpose.COMMUNITY_COVER.value,
+                MediaAsset.status == MediaStatus.ACTIVE,
+                MediaAsset.deleted_at.is_(None),
+                MediaAsset.inspected_at.is_not(None),
+                MediaAsset.mime_type.in_(COMMUNITY_COVER_IMAGE_MIME_TYPES),
+                MediaAsset.bytes > 0,
+                MediaAsset.bytes <= COMMUNITY_COVER_IMAGE_MAX_BYTES,
                 MediaAsset.sha256.is_not(None),
                 MediaAsset.access_mode == "authenticated",
                 MediaAsset.confidentiality == MediaConfidentiality.PRIVATE,

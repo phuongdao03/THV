@@ -432,6 +432,45 @@ describe("FileUploader", () => {
     expect(screen.queryByText("same.pdf")).toBeNull();
   });
 
+  it("allows a completed file to be selected again after the attachment is removed", async () => {
+    const user = userEvent.setup();
+    const file = new File(["sample"], "evidence.pdf", {
+      type: "application/pdf",
+    });
+    const onComplete = vi.fn();
+    uploadMediaMock.mockResolvedValue(activeAsset);
+    const uploader = (
+      existingFiles: { filename: string; bytes: number; mimeType: string }[],
+    ) => (
+      <FileUploader
+        existingFiles={existingFiles}
+        label="Tệp cần thêm"
+        multiple
+        onComplete={onComplete}
+        purpose="DOSSIER_EVIDENCE"
+      />
+    );
+    const { rerender } = render(uploader([]));
+    const input = screen.getByLabelText("Chọn tệp cần thêm");
+    await user.upload(input, file);
+    await user.click(screen.getByRole("button", { name: "Tải lên 1 tệp" }));
+    expect(onComplete).toHaveBeenCalledOnce();
+    await user.upload(input, file);
+    expect(screen.getByRole("alert").textContent).toContain("Tệp này đã có");
+
+    rerender(
+      uploader([
+        { filename: file.name, bytes: file.size, mimeType: file.type },
+      ]),
+    );
+    await user.upload(input, file);
+    expect(screen.getByRole("alert").textContent).toContain("Tệp này đã có");
+
+    rerender(uploader([]));
+    await user.upload(input, file);
+    expect(screen.getByRole("button", { name: "Tải lên 1 tệp" })).toBeDefined();
+  });
+
   it("uses the selected dossier rule for the picker and browser validation", () => {
     render(
       <FileUploader

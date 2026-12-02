@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WalletWorkspace } from "./wallet-workspace";
@@ -141,5 +141,32 @@ describe("WalletWorkspace", () => {
     expect(await screen.findByText("Ví quản trị")).toBeTruthy();
     expect(screen.queryByLabelText("Số tiền (VNĐ)")).toBeNull();
     expect(screen.queryByRole("button", { name: "Nạp tiền" })).toBeNull();
+  });
+
+  it("distinguishes pending, confirming, paid, and expired wallet top-ups", async () => {
+    const expiresAt = "2026-11-27T09:10:00Z";
+    const paidAt = "2026-11-27T09:04:00Z";
+    api.summary.mockResolvedValue({
+      ...summary,
+      topups: ["PENDING", "PROCESSING", "PAID", "EXPIRED"].map((status) => ({
+        id: status,
+        orderCode: `TOPUP-${status}`,
+        amountMinor: 10_000,
+        status,
+        expiresAt,
+        paidAt: status === "PAID" ? paidAt : null,
+      })),
+    });
+    renderWorkspace();
+    const history = await screen.findByRole("region", {
+      name: "Các lần nạp gần đây",
+    });
+    expect(within(history).getByText("Chờ thanh toán")).toBeDefined();
+    expect(within(history).getByText("Đang xác nhận thanh toán")).toBeDefined();
+    const paid = within(history).getByText("Đã nạp thành công").closest("li");
+    const expired = within(history).getByText("Đã hết hạn").closest("li");
+    expect(paid?.querySelector("time")?.dateTime).toBe(paidAt);
+    expect(expired?.querySelector("time")?.dateTime).toBe(expiresAt);
+    expect(expired?.querySelector("button")).toBeNull();
   });
 });

@@ -14,6 +14,42 @@ import { startNavigationFeedback } from "@/components/ui/navigation-loading";
 import { dossierApi, paymentApi, walletApi } from "@/lib/api/client";
 import type { DossierStatus } from "@/lib/api/types";
 
+export function DossierSubmissionFeeNotice({
+  submissionFeePaidAt,
+  submissionFeeWaivedAt,
+  submissionFeeTestExempted = false,
+}: {
+  submissionFeePaidAt?: string | null;
+  submissionFeeWaivedAt?: string | null;
+  submissionFeeTestExempted?: boolean;
+}) {
+  const confirmedAt = submissionFeeWaivedAt ?? submissionFeePaidAt;
+  if (!confirmedAt) return null;
+
+  return (
+    <section className="dossier-payment-notice dossier-payment-notice--success rounded-2xl p-5">
+      <h2 className="font-bold">
+        {submissionFeeWaivedAt
+          ? submissionFeeTestExempted
+            ? "Được miễn phí nộp hồ sơ kiểm thử"
+            : "Đã áp dụng miễn giảm phí nộp hồ sơ"
+          : "Đã thanh toán phí nộp hồ sơ"}
+      </h2>
+      <p className="mt-1 text-sm">
+        {submissionFeeWaivedAt
+          ? "Khoản miễn giảm được áp dụng một lần cho hồ sơ này."
+          : "Khoản phí đã được ghi nhận. Bạn không cần nộp lại phí khi bổ sung hoặc khi hồ sơ được phê duyệt."}
+      </p>
+      <p className="mt-1 text-sm text-[var(--theme-muted)]">
+        Ghi nhận lúc{" "}
+        <time dateTime={confirmedAt}>
+          {new Date(confirmedAt).toLocaleString("vi-VN")}
+        </time>
+      </p>
+    </section>
+  );
+}
+
 export function DossierPaymentAction({
   dossierId,
   dossierStatus,
@@ -21,6 +57,7 @@ export function DossierPaymentAction({
   submissionFeeRequired = false,
   submissionFeePaidAt,
   submissionFeeWaivedAt,
+  submissionFeeTestExempted,
 }: {
   dossierId: string;
   dossierStatus: DossierStatus;
@@ -28,6 +65,7 @@ export function DossierPaymentAction({
   submissionFeeRequired?: boolean;
   submissionFeePaidAt?: string | null;
   submissionFeeWaivedAt?: string | null;
+  submissionFeeTestExempted?: boolean;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -78,12 +116,10 @@ export function DossierPaymentAction({
 
   if (submissionFeeRequired && submissionFeeWaivedAt) {
     return (
-      <section className="dossier-payment-notice dossier-payment-notice--success rounded-2xl p-5">
-        <h2 className="font-bold">Đã áp dụng miễn giảm phí nộp hồ sơ</h2>
-        <p className="mt-1 text-sm">
-          Khoản miễn giảm được áp dụng một lần cho hồ sơ này.
-        </p>
-      </section>
+      <DossierSubmissionFeeNotice
+        submissionFeeWaivedAt={submissionFeeWaivedAt}
+        submissionFeeTestExempted={submissionFeeTestExempted}
+      />
     );
   }
 
@@ -99,13 +135,7 @@ export function DossierPaymentAction({
     ].includes(dossierStatus)
   )
     return (
-      <section className="dossier-payment-notice dossier-payment-notice--success rounded-2xl p-5">
-        <h2 className="font-bold">Đã thanh toán phí nộp hồ sơ</h2>
-        <p className="mt-1 text-sm">
-          Khoản phí đã được ghi nhận. Bạn không cần nộp lại phí khi bổ sung hoặc
-          khi hồ sơ được phê duyệt.
-        </p>
-      </section>
+      <DossierSubmissionFeeNotice submissionFeePaidAt={submissionFeePaidAt} />
     );
 
   if (dossierStatus === "PAID") {

@@ -178,6 +178,7 @@ class ReviewAssignmentSummaryView:
     dossier_code: str
     dossier_title: str
     version_no: int
+    submitted_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +196,7 @@ class ReviewAssignmentDetailView:
     canonical_hash: str | None
     snapshot_json: Mapping[str, object] | None
     review: ReviewView | None
+    submitted_at: datetime | None = None
     readiness: ReviewReadiness | None = None
     assistance_requests: tuple[ReviewAssistanceRequestView, ...] = ()
     workflow_progress: Mapping[str, object] | None = None

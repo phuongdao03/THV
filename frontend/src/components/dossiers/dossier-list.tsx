@@ -34,8 +34,8 @@ const nextActions: Record<DossierStatus, string> = {
   REJECTED: "Xem kết quả thẩm định",
   PAYMENT_PENDING: "Cần thanh toán để tiếp tục",
   PAID: "Đã hoàn tất phí · Chờ ký xác lập",
-  ANCHOR_PENDING: "Đang chuẩn bị bằng xác lập",
-  ANCHORED: "Đang chuẩn bị bằng xác lập",
+  ANCHOR_PENDING: "Chờ tổ chức xác nhận ghi nhận trên blockchain",
+  ANCHORED: "Đã ghi nhận trên blockchain · Chờ phát hành bằng",
   CERTIFICATE_ISSUED: "Bằng xác lập đã sẵn sàng",
   PUBLISHED: "Đã công bố",
   REVOKED: "Bằng xác lập đã thu hồi",
@@ -100,6 +100,26 @@ export function DossierList({
       </div>
     );
   }
+  const totalPages = Math.max(1, Math.ceil((data?.meta.total ?? 0) / pageSize));
+  const pageHref = (target: number) =>
+    `?${new URLSearchParams({
+      ...(status ? { status } : {}),
+      page: String(target),
+    })}`;
+
+  if (page > totalPages && !data?.data.length) {
+    return (
+      <div className="rounded-2xl border border-neutral-200 bg-white p-5">
+        <h2 className="text-lg font-bold">Trang này không còn hồ sơ</h2>
+        <Link
+          className="mt-3 inline-flex min-h-11 items-center rounded-xl border border-neutral-200 px-4 text-sm font-semibold"
+          href={pageHref(totalPages)}
+        >
+          Đến trang {totalPages}
+        </Link>
+      </div>
+    );
+  }
   if (!data?.data.length) {
     return (
       <div className="relative overflow-hidden rounded-3xl border border-dashed border-neutral-300 bg-white px-6 py-16 text-center">
@@ -125,7 +145,6 @@ export function DossierList({
     );
   }
 
-  const totalPages = Math.max(1, Math.ceil(data.meta.total / pageSize));
   return (
     <div className="space-y-4">
       <div className="dossier-list-surface overflow-hidden rounded-2xl border border-neutral-200 bg-white">
@@ -142,18 +161,21 @@ export function DossierList({
                     {displayCnsDossierCode(dossier.code)}
                   </span>
                 </div>
-                <h2 className="mt-3 truncate text-lg font-bold tracking-tight text-neutral-950">
+                <h2 className="mt-3 text-lg font-bold tracking-tight break-words text-neutral-950">
                   {dossier.title}
                 </h2>
                 <p className="mt-1 line-clamp-2 text-sm leading-6 text-[var(--theme-muted)]">
                   {dossier.summary ?? "Chưa có mô tả hồ sơ."}
                 </p>
-                <p className="mt-3 text-xs font-medium text-neutral-400">
-                  Cập nhật {formatDate(dossier.updatedAt)}
-                  {dossier.currentVersionNo > 0
-                    ? ` · Phiên bản ${dossier.currentVersionNo}`
-                    : ""}
-                </p>
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-[var(--theme-muted)]">
+                  {dossier.submittedAt ? (
+                    <span>Đã gửi {formatDate(dossier.submittedAt)}</span>
+                  ) : null}
+                  <span>Cập nhật {formatDate(dossier.updatedAt)}</span>
+                  {dossier.currentVersionNo > 0 ? (
+                    <span>Phiên bản {dossier.currentVersionNo}</span>
+                  ) : null}
+                </div>
                 <p className="mt-2 text-sm font-semibold text-primary-800">
                   Việc tiếp theo: {nextActions[dossier.status]}
                 </p>
@@ -173,32 +195,30 @@ export function DossierList({
           ))}
         </div>
       </div>
-      <div className="flex items-center justify-between gap-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <p className="text-[var(--theme-muted)]">
           {data.meta.total} hồ sơ · Trang {page}/{totalPages}
         </p>
-        <div className="flex gap-2">
-          <Link
-            aria-disabled={page <= 1}
-            className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-4 font-semibold aria-disabled:pointer-events-none aria-disabled:opacity-40"
-            href={`?${new URLSearchParams({
-              ...(status ? { status } : {}),
-              page: String(Math.max(1, page - 1)),
-            })}`}
-          >
-            Trước
-          </Link>
-          <Link
-            aria-disabled={page >= totalPages}
-            className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-4 font-semibold aria-disabled:pointer-events-none aria-disabled:opacity-40"
-            href={`?${new URLSearchParams({
-              ...(status ? { status } : {}),
-              page: String(Math.min(totalPages, page + 1)),
-            })}`}
-          >
-            Sau
-          </Link>
-        </div>
+        {totalPages > 1 ? (
+          <nav aria-label="Phân trang hồ sơ" className="flex gap-2">
+            {page > 1 ? (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-4 font-semibold"
+                href={pageHref(page - 1)}
+              >
+                Trang trước
+              </Link>
+            ) : null}
+            {page < totalPages ? (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-xl border border-neutral-200 bg-white px-4 font-semibold"
+                href={pageHref(page + 1)}
+              >
+                Trang sau
+              </Link>
+            ) : null}
+          </nav>
+        ) : null}
       </div>
     </div>
   );

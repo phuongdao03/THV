@@ -1,11 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 import { ApiError, communityMemberApi } from "@/lib/api/client";
 import { useAuthUser } from "@/lib/auth/user-context";
 import { usernamePattern } from "@/lib/auth/username";
 import { Button } from "@/components/ui/button";
+import { communityProfileHref } from "@/components/community/community-user-identity";
 
 export function UsernameSettings() {
   const user = useAuthUser();
@@ -33,7 +35,15 @@ export function UsernameSettings() {
           Đang tải tên đăng nhập…
         </p>
       ) : profile.data ? (
-        <UsernameEditor initial={profile.data.username} />
+        <>
+          <UsernameEditor initial={profile.data.username} />
+          <Link
+            className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-[var(--theme-accent)] underline underline-offset-4"
+            href={communityProfileHref(profile.data.username)}
+          >
+            Xem hồ sơ công khai
+          </Link>
+        </>
       ) : (
         <button
           type="button"

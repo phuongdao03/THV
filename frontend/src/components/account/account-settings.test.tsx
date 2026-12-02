@@ -68,3 +68,27 @@ it("moves focus and selection across settings tabs with arrow keys", async () =>
   expect(document.activeElement).toBe(organizationTab);
   await waitFor(() => expect(listOrganizations).toHaveBeenCalledOnce());
 });
+
+it("offers an in-place retry when organization settings fail to load", async () => {
+  getProfile.mockClear();
+  listOrganizations.mockClear();
+  getProfile.mockReturnValue(new Promise(() => undefined));
+  listOrganizations
+    .mockRejectedValueOnce(new Error("temporary outage"))
+    .mockResolvedValueOnce({ data: [] });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <AccountSettings />
+    </QueryClientProvider>,
+  );
+
+  fireEvent.click(screen.getByRole("tab", { name: "Tổ chức" }));
+  expect(await screen.findByRole("alert")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+
+  await waitFor(() => expect(listOrganizations).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});

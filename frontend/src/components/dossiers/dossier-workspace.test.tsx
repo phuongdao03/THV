@@ -9,6 +9,7 @@ import { AuthUserProvider } from "@/lib/auth/user-context";
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   update: vi.fn(),
+  getTypeVersion: vi.fn(),
   attachEvidence: vi.fn(),
   removeEvidence: vi.fn(),
   submit: vi.fn(),
@@ -81,6 +82,112 @@ const dossier = {
 };
 
 describe("DossierWorkspace", () => {
+  it("offers the dossier guide and a retry when the detail cannot load", async () => {
+    api.get
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(dossier);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <DossierWorkspace dossierId={dossier.id} />
+      </QueryClientProvider>,
+    );
+    const error = await screen.findByRole("alert");
+    expect(
+      within(error)
+        .getByRole("link", { name: "Hướng dẫn theo dõi hồ sơ" })
+        .getAttribute("href"),
+    ).toBe("/help/huong-dan-theo-doi-ho-so");
+    await user.click(
+      within(error).getByRole("button", { name: "Thử mở lại hồ sơ" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: dossier.title }),
+    ).toBeDefined();
+  });
+
+  it.each([
+    ["paid", "Đã thanh toán phí nộp hồ sơ"],
+    ["waived", "Đã áp dụng miễn giảm phí nộp hồ sơ"],
+    ["test", "Được miễn phí nộp hồ sơ kiểm thử"],
+  ] as const)(
+    "keeps the %s fee confirmation visible after submission",
+    async (kind, heading) => {
+      const date = "2026-07-31T08:00:00Z";
+      api.get.mockResolvedValue({
+        ...dossier,
+        status: "SUBMITTED",
+        canEdit: false,
+        currentVersionNo: 1,
+        submissionFeeRequired: kind === "paid",
+        submissionFeePaidAt: kind === "paid" ? date : null,
+        submissionFeeWaivedAt: kind === "paid" ? null : date,
+        submissionFeeTestExempted: kind === "test",
+      });
+      api.versions.mockResolvedValue([]);
+      api.timeline.mockResolvedValue([]);
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <DossierWorkspace dossierId={dossier.id} />
+        </QueryClientProvider>,
+      );
+      expect(
+        await screen.findByRole("heading", { name: heading }),
+      ).toBeDefined();
+      expect(
+        screen.queryByRole("link", { name: /Tiếp tục thanh toán/ }),
+      ).toBeNull();
+    },
+  );
+
+  it.each([
+    [
+      "ANCHOR_PENDING",
+      "Tinh Hoa Việt đang xử lý ghi nhận hồ sơ trên blockchain.",
+      false,
+    ],
+    [
+      "ANCHORED",
+      "Hồ sơ đã được xác nhận trên blockchain và đang chờ phát hành bằng.",
+      false,
+    ],
+    ["CERTIFICATE_ISSUED", "Bằng xác lập đã được phát hành.", true],
+    ["PUBLISHED", "Bằng xác lập đã được công bố.", true],
+    ["REVOKED", "Bằng xác lập không còn hiệu lực.", false],
+    ["NEEDS_SUPPLEMENT", "Hồ sơ cần thêm tài liệu hoặc thông tin.", false],
+  ] as const)(
+    "shows the right guidance for %s",
+    async (status, outcome, canOpenCertificates) => {
+      const submittedAt = "2026-07-31T08:00:00Z";
+      api.get.mockResolvedValue({
+        ...dossier,
+        status,
+        canEdit: status === "NEEDS_SUPPLEMENT",
+        currentVersionNo: 1,
+        submittedAt,
+      });
+      api.versions.mockResolvedValue([]);
+      api.timeline.mockResolvedValue([]);
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <DossierWorkspace dossierId={dossier.id} />
+        </QueryClientProvider>,
+      );
+      expect(await screen.findByText(outcome)).toBeDefined();
+      expect(
+        container.querySelector(`h1 + p time[datetime="${submittedAt}"]`),
+      ).not.toBeNull();
+      const link = screen.queryByRole("link", { name: "Mở kho bằng xác lập" });
+      expect(link?.getAttribute("href") ?? null).toBe(
+        canOpenCertificates ? `/certificates?dossierId=${dossier.id}` : null,
+      );
+    },
+  );
+
   it("shows the uploaded file name and safety-check status", async () => {
     const user = userEvent.setup();
     const openedTab = {
@@ -757,5 +864,80 @@ describe("DossierWorkspace", () => {
     expect(
       screen.getByRole("option", { name: "Nội dung hoặc đối tượng đề cử" }),
     ).toBeDefined();
+  });
+
+  it("allows editing and autosaving type-specific formData on editable drafts", async () => {
+    const user = userEvent.setup();
+    api.get.mockResolvedValue({
+      ...dossier,
+      formData: { authorName: "Tác giả ban đầu" },
+    });
+    api.getTypeVersion.mockResolvedValue({
+      id: dossier.dossierTypeVersionId,
+      dossierTypeId: dossier.dossierTypeId,
+      versionNo: 1,
+      schema: {
+        fields: [
+          {
+            key: "authorName",
+            type: "text",
+            label: "Tác giả",
+            required: true,
+          },
+        ],
+        documentRules: [],
+      },
+    });
+    api.update.mockResolvedValue({
+      ...dossier,
+      formData: { authorName: "Tác giả mới" },
+    });
+    api.versions.mockResolvedValue([]);
+    api.timeline.mockResolvedValue([]);
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DossierWorkspace dossierId={dossier.id} />
+      </QueryClientProvider>,
+    );
+
+    const field = await screen.findByLabelText("Tác giả *");
+    expect(field).toHaveProperty("value", "Tác giả ban đầu");
+    await user.clear(field);
+    await user.type(field, "Tác giả mới");
+
+    await waitFor(
+      () =>
+        expect(api.update).toHaveBeenCalledWith(
+          dossier.id,
+          expect.objectContaining({
+            formData: { authorName: "Tác giả mới" },
+          }),
+        ),
+      { timeout: 2000 },
+    );
+  });
+
+  it("links issued dossiers directly to the filtered certificate library", async () => {
+    api.get.mockResolvedValue({
+      ...dossier,
+      status: "CERTIFICATE_ISSUED",
+      canEdit: false,
+    });
+    api.versions.mockResolvedValue([]);
+    api.timeline.mockResolvedValue([]);
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DossierWorkspace dossierId={dossier.id} />
+      </QueryClientProvider>,
+    );
+
+    const link = await screen.findByRole("link", {
+      name: /Mở kho bằng xác lập/,
+    });
+    expect(link.getAttribute("href")).toBe(
+      `/certificates?dossierId=${dossier.id}`,
+    );
   });
 });

@@ -48,6 +48,8 @@ from app.modules.media.repository import MediaAssetRepository
 from app.modules.media.retained_content import read_retained_content
 from app.modules.media.types import (
     AVATAR_IMAGE_MIME_TYPES,
+    COMMUNITY_COVER_IMAGE_MAX_BYTES,
+    COMMUNITY_COVER_IMAGE_MIME_TYPES,
     COMMUNITY_POST_IMAGE_MAX_BYTES,
     COMMUNITY_POST_IMAGE_MIME_TYPES,
     MediaAssetView,
@@ -153,6 +155,7 @@ _EVIDENCE_ONLY_MIME_TYPES = frozenset(
 )
 _PURPOSE_MIME_TYPES = {
     MediaPurpose.PUBLIC_COVER: frozenset({"image/jpeg", "image/png", "image/webp"}),
+    MediaPurpose.COMMUNITY_COVER: COMMUNITY_COVER_IMAGE_MIME_TYPES,
     MediaPurpose.AVATAR: frozenset({"image/jpeg", "image/png", "image/webp"}),
     MediaPurpose.COMMUNITY_POST: COMMUNITY_POST_IMAGE_MIME_TYPES,
     MediaPurpose.DOSSIER_EVIDENCE: frozenset(_FORMATS),
@@ -213,6 +216,7 @@ class MediaService:
         self._delivery_ttl_seconds = delivery_ttl_seconds
         self._max_bytes = {
             MediaPurpose.PUBLIC_COVER: 5_242_880,
+            MediaPurpose.COMMUNITY_COVER: COMMUNITY_COVER_IMAGE_MAX_BYTES,
             MediaPurpose.AVATAR: avatar_max_bytes,
             MediaPurpose.DOSSIER_EVIDENCE: evidence_max_bytes,
             MediaPurpose.COMMUNITY_POST: community_post_max_bytes,
@@ -728,6 +732,30 @@ class MediaService:
             filename=f"community-avatar.{extension}",
         )
 
+    async def download_community_cover(self, media_id: UUID) -> MediaContentView:
+        async with self._session.begin():
+            asset = await self._repository.get_by_id(media_id)
+            self._require_community_cover(asset)
+            snapshot = _retained_image_snapshot(asset)
+        try:
+            content = await read_retained_content(
+                snapshot,
+                self._gateway,
+                self._encryption_keyring,
+            )
+        except MediaContentTooLargeError:
+            raise MediaInvalidStateError() from None
+        extension = {
+            "image/jpeg": "jpg",
+            "image/png": "png",
+            "image/webp": "webp",
+        }[snapshot.mime_type]
+        return MediaContentView(
+            content=content,
+            mime_type=snapshot.mime_type,
+            filename=f"community-cover.{extension}",
+        )
+
     async def get_asset(
         self,
         principal: AuthPrincipal,
@@ -910,6 +938,22 @@ class MediaService:
             or asset.mime_type not in AVATAR_IMAGE_MIME_TYPES
             or asset.bytes <= 0
             or asset.bytes > self._max_bytes[MediaPurpose.AVATAR]
+            or asset.sha256 is None
+            or asset.access_mode != "authenticated"
+            or asset.confidentiality is not MediaConfidentiality.PRIVATE
+        ):
+            raise MediaNotFoundError()
+
+    def _require_community_cover(self, asset: MediaAsset | None) -> None:
+        if (
+            asset is None
+            or asset.purpose != MediaPurpose.COMMUNITY_COVER.value
+            or asset.status is not MediaStatus.ACTIVE
+            or asset.deleted_at is not None
+            or asset.inspected_at is None
+            or asset.mime_type not in COMMUNITY_COVER_IMAGE_MIME_TYPES
+            or asset.bytes <= 0
+            or asset.bytes > self._max_bytes[MediaPurpose.COMMUNITY_COVER]
             or asset.sha256 is None
             or asset.access_mode != "authenticated"
             or asset.confidentiality is not MediaConfidentiality.PRIVATE

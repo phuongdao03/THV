@@ -273,4 +273,18 @@ describe("AuditWorkspace", () => {
       screen.getAllByText(/Tác phẩm công khai · Video chào mừng/),
     ).toHaveLength(2);
   });
+
+  it("recovers from an audit list error without rendering a nested main landmark", async () => {
+    vi.mocked(auditApi.list).mockRejectedValueOnce(
+      new Error("audit unavailable"),
+    );
+    const user = userEvent.setup();
+    render(<AuditWorkspace />, { wrapper: Wrapper });
+
+    expect(screen.queryByRole("main")).toBeNull();
+    const retry = await screen.findByRole("button", { name: "Thử lại" });
+    await user.click(retry);
+    expect(await screen.findByText("Lịch sử vận hành")).toBeDefined();
+    expect(await screen.findAllByText("Đã kiểm chứng")).toHaveLength(2);
+  });
 });

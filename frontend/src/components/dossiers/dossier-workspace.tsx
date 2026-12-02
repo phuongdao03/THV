@@ -30,9 +30,13 @@ import {
 import { DossierWorkflowTimeline } from "@/components/dossiers/dossier-workflow-timeline";
 import { DossierVersionDocuments } from "@/components/dossiers/dossier-version-documents";
 import { DossierClaimsEditor } from "@/components/dossiers/dossier-claims-editor";
+import { DossierDynamicFieldControl } from "@/components/dossiers/dossier-dynamic-field";
 import { SupplementRequestsPanel } from "@/components/supplements/supplement-requests-panel";
 import { FileUploader } from "@/components/media/file-uploader";
-import { DossierPaymentAction } from "@/components/payments/dossier-payment-action";
+import {
+  DossierPaymentAction,
+  DossierSubmissionFeeNotice,
+} from "@/components/payments/dossier-payment-action";
 import { PrivateDocumentVerification } from "@/components/documents/private-document-verification";
 import { TaskNavigation } from "@/components/ui/task-navigation";
 import { Button } from "@/components/ui/button";
@@ -124,11 +128,12 @@ const dossierGuidance: Record<
     next: "Chờ Tinh Hoa Việt chuẩn bị bằng xác lập.",
   },
   ANCHOR_PENDING: {
-    outcome: "Bằng xác lập đang được chuẩn bị.",
-    next: "Theo dõi thông báo phát hành.",
+    outcome: "Tinh Hoa Việt đang xử lý ghi nhận hồ sơ trên blockchain.",
+    next: "Chờ Tinh Hoa Việt xác nhận giao dịch. Bạn chưa cần thao tác.",
   },
   ANCHORED: {
-    outcome: "Bằng xác lập đã sẵn sàng để phát hành.",
+    outcome:
+      "Hồ sơ đã được xác nhận trên blockchain và đang chờ phát hành bằng.",
     next: "Chờ thông báo tải bằng xác lập.",
   },
   CERTIFICATE_ISSUED: {
@@ -388,14 +393,27 @@ function InformationStep({
       visibility: dossier.visibility,
     },
   });
+  const [formData, setFormData] = useState<Record<string, unknown>>(
+    dossier.formData ?? {},
+  );
+  const [formDataDirty, setFormDataDirty] = useState(false);
   const queryClient = useQueryClient();
+  const typeVersionQuery = useQuery({
+    queryKey: ["dossier-type-version", dossier.dossierTypeVersionId],
+    queryFn: () => dossierApi.getTypeVersion(dossier.dossierTypeVersionId!),
+    enabled:
+      Boolean(dossier.dossierTypeVersionId) &&
+      typeof dossierApi.getTypeVersion === "function",
+  });
+  const schemaFields = typeVersionQuery.data?.schema.fields ?? [];
   const values = useWatch({ control: form.control });
   const update = useMutation({
-    mutationFn: (next: InfoValues) =>
+    mutationFn: (next: InfoValues & { formData?: Record<string, unknown> }) =>
       dossierApi.update(dossier.id, {
         title: next.title,
         summary: next.summary || null,
         visibility: next.visibility,
+        ...(next.formData !== undefined ? { formData: next.formData } : {}),
       }),
     onSuccess: (saved, submitted) => {
       queryClient.setQueryData(dossierKeys.detail(dossier.id), {
@@ -415,36 +433,42 @@ function InformationStep({
           visibility: saved.visibility,
         });
       }
+      if (submitted.formData !== undefined) {
+        setFormDataDirty(false);
+      }
     },
   });
   const save = update.mutate;
+  const hasDirtyChanges = form.formState.isDirty || formDataDirty;
 
   useEffect(() => {
-    onUnsavedChange(
-      dossier.canEdit && (form.formState.isDirty || update.isPending),
-    );
-  }, [
-    dossier.canEdit,
-    form.formState.isDirty,
-    onUnsavedChange,
-    update.isPending,
-  ]);
+    onUnsavedChange(dossier.canEdit && (hasDirtyChanges || update.isPending));
+  }, [dossier.canEdit, hasDirtyChanges, onUnsavedChange, update.isPending]);
 
   useEffect(() => {
     if (
       !dossier.canEdit ||
-      !form.formState.isDirty ||
+      !hasDirtyChanges ||
       update.isPending ||
       update.isError
     )
       return;
     const parsed = infoSchema.safeParse(values);
     if (!parsed.success) return;
-    const timeout = window.setTimeout(() => save(parsed.data), 700);
+    const timeout = window.setTimeout(
+      () =>
+        save({
+          ...parsed.data,
+          ...(formDataDirty ? { formData } : {}),
+        }),
+      700,
+    );
     return () => window.clearTimeout(timeout);
   }, [
     dossier.canEdit,
-    form.formState.isDirty,
+    formData,
+    formDataDirty,
+    hasDirtyChanges,
     save,
     update.isError,
     update.isPending,
@@ -474,7 +498,7 @@ function InformationStep({
           )}
           {update.isPending
             ? "Đang lưu…"
-            : form.formState.isDirty
+            : hasDirtyChanges
               ? "Chưa lưu"
               : "Đã lưu"}
         </span>
@@ -516,6 +540,27 @@ function InformationStep({
           <option value="PUBLIC">Công khai sau cấp bằng xác lập</option>
         </select>
       </div>
+      {schemaFields.length > 0 ? (
+        <div className="space-y-4 border-t border-[var(--theme-border)] pt-4">
+          <h3 className="text-base font-bold">Thông tin theo loại hồ sơ</h3>
+          {schemaFields.map((field) => (
+            <DossierDynamicFieldControl
+              disabled={!dossier.canEdit}
+              field={field}
+              idPrefix="workspace-field"
+              key={field.key}
+              onChange={(nextValue) => {
+                setFormData((current) => ({
+                  ...current,
+                  [field.key]: nextValue,
+                }));
+                setFormDataDirty(true);
+              }}
+              value={formData[field.key]}
+            />
+          ))}
+        </div>
+      ) : null}
       {update.error ? (
         <div
           className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800"
@@ -525,7 +570,12 @@ function InformationStep({
           <Button
             className="mt-3"
             onClick={() =>
-              void form.handleSubmit((next) => update.mutate(next))()
+              void form.handleSubmit((next) =>
+                update.mutate({
+                  ...next,
+                  ...(formDataDirty ? { formData } : {}),
+                }),
+              )()
             }
             type="button"
             variant="outline"
@@ -538,6 +588,10 @@ function InformationStep({
   );
 }
 
+function focusSupplementSection(element: HTMLElement | null) {
+  element?.focus();
+}
+
 function SubmittedDossier({
   dossier,
   history,
@@ -545,7 +599,9 @@ function SubmittedDossier({
   historyError,
   versionsError,
   justSubmitted,
+  resubmittedVersion,
   showPromotionOptions,
+  openSupplements,
 }: {
   dossier: DossierDetail;
   history: readonly DossierTimelineItem[];
@@ -553,9 +609,15 @@ function SubmittedDossier({
   historyError: boolean;
   versionsError: boolean;
   justSubmitted: boolean;
+  resubmittedVersion?: number;
   showPromotionOptions: boolean;
+  openSupplements: boolean;
 }) {
-  const [view, setView] = useState("overview");
+  const [view, setView] = useState(
+    openSupplements ? "supplements" : "overview",
+  );
+  const canOpenCertificates =
+    dossier.status === "CERTIFICATE_ISSUED" || dossier.status === "PUBLISHED";
   return (
     <div className="dossier-workspace mx-auto max-w-7xl space-y-5 text-[var(--theme-text)]">
       {justSubmitted &&
@@ -566,7 +628,9 @@ function SubmittedDossier({
         >
           {dossier.status === "PAYMENT_PENDING"
             ? "Hoàn tất phí nộp hồ sơ để gửi"
-            : "Hồ sơ đã được gửi thành công"}
+            : resubmittedVersion
+              ? `Đã tiếp nhận bản bổ sung · Phiên bản ${resubmittedVersion}`
+              : "Hồ sơ đã được gửi thành công"}
         </p>
       ) : null}
       <header>
@@ -600,6 +664,15 @@ function SubmittedDossier({
         <p className="mt-1 text-sm font-semibold">
           {dossierGuidance[dossier.status].next}
         </p>
+        {canOpenCertificates ? (
+          <Link
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-surface)] px-4 text-sm font-bold text-[var(--theme-text)] hover:bg-[var(--theme-elevated)]"
+            href={`/certificates?dossierId=${encodeURIComponent(dossier.id)}`}
+          >
+            Mở kho bằng xác lập
+            <ArrowRight aria-hidden="true" className="size-4" />
+          </Link>
+        ) : null}
       </header>
       {dossier.status === "PAYMENT_PENDING" ? (
         <DossierPaymentAction
@@ -609,8 +682,11 @@ function SubmittedDossier({
           submissionFeeRequired={dossier.submissionFeeRequired}
           submissionFeePaidAt={dossier.submissionFeePaidAt}
           submissionFeeWaivedAt={dossier.submissionFeeWaivedAt}
+          submissionFeeTestExempted={dossier.submissionFeeTestExempted}
         />
-      ) : null}
+      ) : (
+        <DossierSubmissionFeeNotice {...dossier} />
+      )}
       <div id="dossier-publication-progress">
         <DossierWorkflowTimeline {...dossier} history={history} />
       </div>
@@ -666,7 +742,12 @@ function SubmittedDossier({
           <p className="text-sm text-[var(--theme-muted)]">Chưa có tài liệu.</p>
         ) : null}
       </section>
-      <section hidden={view !== "supplements"}>
+      <section
+        hidden={view !== "supplements"}
+        ref={openSupplements ? focusSupplementSection : undefined}
+        tabIndex={-1}
+        aria-label="Yêu cầu bổ sung của hồ sơ"
+      >
         <SupplementRequestsPanel
           dossierId={dossier.id}
           mode="applicant"
@@ -740,9 +821,11 @@ function SubmittedDossier({
 export function DossierWorkspace({
   dossierId,
   justCreated = false,
+  openSupplements = false,
 }: {
   dossierId: string;
   justCreated?: boolean;
+  openSupplements?: boolean;
 }) {
   const user = useAuthUser();
   const [step, setStep] = useState<Step>(
@@ -819,9 +902,9 @@ export function DossierWorkspace({
     onSuccess: refresh,
   });
   const submit = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (isResubmission: boolean) => {
       const key = newIdempotencyKey();
-      return detail.data?.status === "NEEDS_SUPPLEMENT"
+      return isResubmission
         ? dossierApi.resubmit(dossierId, key)
         : dossierApi.submit(
             dossierId,
@@ -850,7 +933,23 @@ export function DossierWorkspace({
         className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800"
         role="alert"
       >
-        Không thể mở hồ sơ. Vui lòng quay lại danh sách và thử lại.
+        <p>Không thể mở hồ sơ.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm font-bold">
+          <Button
+            variant="outline"
+            disabled={detail.isFetching}
+            onClick={() => void detail.refetch()}
+            type="button"
+          >
+            {detail.isFetching ? "Đang mở lại…" : "Thử mở lại hồ sơ"}
+          </Button>
+          <Link
+            className="inline-flex min-h-11 items-center underline"
+            href="/help/huong-dan-theo-doi-ho-so"
+          >
+            Hướng dẫn theo dõi hồ sơ
+          </Link>
+        </div>
       </div>
     );
   }
@@ -864,6 +963,10 @@ export function DossierWorkspace({
       <SubmittedDossier
         key={dossier.id}
         justSubmitted={submit.isSuccess}
+        resubmittedVersion={
+          submit.variables ? submit.data?.version.versionNo : undefined
+        }
+        openSupplements={openSupplements && !submit.isSuccess}
         showPromotionOptions={
           user?.id === dossier.ownerUserId && user.roles.includes("USER")
         }
@@ -939,6 +1042,14 @@ export function DossierWorkspace({
           <h1 className="mt-3 break-words text-2xl font-semibold tracking-[-0.025em] text-neutral-950 sm:text-4xl">
             {dossier.title}
           </h1>
+          {dossier.submittedAt ? (
+            <p className="mt-2 text-sm text-[var(--theme-muted)]">
+              Đã gửi{" "}
+              <time dateTime={dossier.submittedAt}>
+                {new Date(dossier.submittedAt).toLocaleDateString("vi-VN")}
+              </time>
+            </p>
+          ) : null}
         </div>
         <p className="rounded-full border border-[var(--theme-border)] bg-[var(--theme-surface)] px-4 py-2 text-xs font-bold text-[var(--theme-muted)]">
           Phiên bản: {dossier.currentVersionNo || "Chưa nộp"}
@@ -1018,14 +1129,21 @@ export function DossierWorkspace({
         submissionFeeRequired={dossier.submissionFeeRequired}
         submissionFeePaidAt={dossier.submissionFeePaidAt}
         submissionFeeWaivedAt={dossier.submissionFeeWaivedAt}
+        submissionFeeTestExempted={dossier.submissionFeeTestExempted}
       />
       {dossier.currentVersionNo > 0 ? (
-        <SupplementRequestsPanel
-          dossierId={dossier.id}
-          mode="applicant"
-          canRespond={dossier.status === "NEEDS_SUPPLEMENT"}
-          onOpenChange={setSupplementsOpen}
-        />
+        <section
+          ref={openSupplements ? focusSupplementSection : undefined}
+          tabIndex={-1}
+          aria-label="Yêu cầu bổ sung của hồ sơ"
+        >
+          <SupplementRequestsPanel
+            dossierId={dossier.id}
+            mode="applicant"
+            canRespond={dossier.status === "NEEDS_SUPPLEMENT"}
+            onOpenChange={setSupplementsOpen}
+          />
+        </section>
       ) : null}
 
       <div className="space-y-4">
@@ -1628,7 +1746,9 @@ export function DossierWorkspace({
                             acceptedFeePolicyVersion !==
                               submissionFee.data.policyVersionNo)))
                     }
-                    onClick={() => submit.mutate()}
+                    onClick={() =>
+                      submit.mutate(dossier.status === "NEEDS_SUPPLEMENT")
+                    }
                   >
                     <Send aria-hidden="true" className="size-4" />
                     {submit.isPending

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, mediaApi } from "@/lib/api/client";
 import type {
@@ -58,13 +58,16 @@ const BUSY_STATUSES: readonly UploadQueueItem["status"][] = [
   "inspecting",
 ];
 
-function fileKey(file: File): string {
+function attachmentKey(filename: string, bytes: number, mimeType: string) {
   return [
-    file.name.toLocaleLowerCase("en"),
-    file.size,
-    file.type,
-    file.lastModified,
+    filename.toLocaleLowerCase("en"),
+    bytes,
+    mimeType.toLocaleLowerCase("en"),
   ].join("\u0000");
+}
+
+function fileKey(file: File): string {
+  return `${attachmentKey(file.name, file.size, file.type)}\u0000${file.lastModified}`;
 }
 
 function uploadErrorMessage(error: unknown, canResume: boolean): string {
@@ -137,7 +140,7 @@ export function useMediaUploader({
   constraints,
   disabled,
   dossierId,
-  existingFiles = [],
+  existingFiles,
   maxFiles,
   onComplete,
   purpose,
@@ -145,11 +148,28 @@ export function useMediaUploader({
   const nextId = useRef(0);
   const activeAbortController = useRef<AbortController | null>(null);
   const processingRef = useRef(false);
-  const completedFileKeys = useRef(new Set<string>());
+  const completedFileKeys = useRef(new Map<string, string>());
   const [items, setItems] = useState<UploadQueueItem[]>([]);
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [completedCount, setCompletedCount] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
+  const attachedFileKeys = useMemo(
+    () =>
+      new Set(
+        existingFiles?.flatMap(({ filename, bytes, mimeType }) =>
+          filename == null ? [] : [attachmentKey(filename, bytes, mimeType)],
+        ),
+      ),
+    [existingFiles],
+  );
+
+  useEffect(() => {
+    // Once the saved list includes a file, it also reflects subsequent removal.
+    for (const [key, attachment] of completedFileKeys.current) {
+      if (attachedFileKeys.has(attachment))
+        completedFileKeys.current.delete(key);
+    }
+  }, [attachedFileKeys, completedCount]);
 
   const updateItem = useCallback(
     (id: string, update: Partial<UploadQueueItem>) => {
@@ -169,13 +189,8 @@ export function useMediaUploader({
       let duplicateCount = 0;
       for (const file of nextFiles) {
         const key = fileKey(file);
-        const alreadyAttached = existingFiles.some(
-          (existing) =>
-            existing.filename?.toLocaleLowerCase("en") ===
-              file.name.toLocaleLowerCase("en") &&
-            existing.bytes === file.size &&
-            existing.mimeType.toLocaleLowerCase("en") ===
-              file.type.toLocaleLowerCase("en"),
+        const alreadyAttached = attachedFileKeys.has(
+          attachmentKey(file.name, file.size, file.type),
         );
         if (
           seenKeys.has(key) ||
@@ -233,7 +248,7 @@ export function useMediaUploader({
       );
       setCompletedCount(0);
     },
-    [constraints, disabled, existingFiles, items, maxFiles, purpose],
+    [attachedFileKeys, constraints, disabled, items, maxFiles, purpose],
   );
 
   const selectFile = useCallback(
@@ -315,7 +330,10 @@ export function useMediaUploader({
           );
           await onComplete(asset, newlyCompleted);
           newlyCompleted += 1;
-          completedFileKeys.current.add(fileKey(queued.file));
+          completedFileKeys.current.set(
+            fileKey(queued.file),
+            attachmentKey(queued.file.name, queued.file.size, queued.file.type),
+          );
           setItems((current) =>
             current.filter((item) => item.id !== queued.id),
           );

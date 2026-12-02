@@ -5,14 +5,27 @@ import { LoaderCircle, Share2, UserRound, UserRoundCheck } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 
 import { CommunityPostCard } from "@/components/community/community-post-card";
+import {
+  CommunityFeaturedWorks,
+  CommunityPortfolioEditor,
+  featuredCertificateLink,
+  type CommunityPortfolioSection,
+} from "@/components/community/community-portfolio";
 import {
   CommunityMembershipBadge,
   CommunityProfilePreview,
   CommunityPublicHandle,
   CommunityRoleBadge,
+  communityProfileHref,
   hasPublicUsername,
   isMembershipStaffIdentity,
   useCommunityFollow,
@@ -48,6 +61,11 @@ export function CommunityMemberProfile({
   const router = useRouter();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [portfolioEditor, setPortfolioEditor] = useState<{
+    ownerId: string;
+    section: CommunityPortfolioSection;
+  } | null>(null);
+  const portfolioEditorTrigger = useRef<HTMLButtonElement>(null);
   const [profileError, setProfileError] = useState(false);
   const [shareStatus, setShareStatus] = useState<"idle" | "copied" | "manual">(
     "idle",
@@ -56,7 +74,17 @@ export function CommunityMemberProfile({
     undefined,
   );
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const [coverMediaId, setCoverMediaId] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [coverPreviewUrl, setCoverPreviewUrl] = useState<string | null>(null);
   const [avatarUpload, setAvatarUpload] = useState({
+    busy: false,
+    progress: 0,
+    stage: "",
+    error: "",
+  });
+  const [coverUpload, setCoverUpload] = useState({
     busy: false,
     progress: 0,
     stage: "",
@@ -77,6 +105,13 @@ export function CommunityMemberProfile({
         URL.revokeObjectURL(avatarPreviewUrl);
     },
     [avatarPreviewUrl],
+  );
+  useEffect(
+    () => () => {
+      if (coverPreviewUrl?.startsWith("blob:"))
+        URL.revokeObjectURL(coverPreviewUrl);
+    },
+    [coverPreviewUrl],
   );
   const profileKey = ["community", "member", username, viewerKey] as const;
   const postsKey = [
@@ -106,6 +141,19 @@ export function CommunityMemberProfile({
     staleTime: 30_000,
   });
   const canonicalUsername = profile.data?.username;
+  const portfolio = useQuery({
+    queryKey: ["community", "member-portfolio", username] as const,
+    queryFn: ({ signal }) => communityMemberApi.portfolio(username, signal),
+    enabled: profile.isSuccess,
+    gcTime: 0,
+  });
+  const featuredCertificates = useQuery({
+    queryKey: ["community", "member-featured-certificates", username] as const,
+    queryFn: ({ signal }) =>
+      communityMemberApi.featuredCertificates(username, signal),
+    enabled: profile.isSuccess,
+    gcTime: 0,
+  });
   useEffect(() => {
     if (!vanityRoute || !canonicalUsername || canonicalUsername === username)
       return;
@@ -129,6 +177,7 @@ export function CommunityMemberProfile({
         ...(draft.username ? { username: draft.username } : {}),
         displayName: draft.displayName.trim() || null,
         ...(avatarMediaId !== undefined ? { avatarMediaId } : {}),
+        ...(coverMediaId !== undefined ? { coverMediaId } : {}),
         bio: draft.bio.trim() || null,
         ...(profileTierRank[profile.data?.membershipTier ?? "MEMBER"] >= 1
           ? {
@@ -148,6 +197,9 @@ export function CommunityMemberProfile({
       setAvatarMediaId(undefined);
       setAvatarPreviewUrl(null);
       setAvatarUpload({ busy: false, progress: 0, stage: "", error: "" });
+      setCoverMediaId(undefined);
+      setCoverPreviewUrl(null);
+      setCoverUpload({ busy: false, progress: 0, stage: "", error: "" });
       queryClient.setQueryData(profileKey, result);
       void queryClient.invalidateQueries({ queryKey: ["profile"] });
       void queryClient.invalidateQueries({
@@ -223,6 +275,11 @@ export function CommunityMemberProfile({
   const isMembershipStaff = isMembershipStaffIdentity(member);
   const isSelf = user?.id === member.id;
   const safeAvatarUrl = getSafeAvatarUrl(member.avatarUrl);
+  const safeCoverUrl = getSafeAvatarUrl(member.coverUrl ?? null);
+  const profileCoverImage =
+    editing && coverMediaId === null
+      ? null
+      : coverPreviewUrl || safeCoverUrl;
   const total = posts.data?.meta.total ?? member.publishedPostCount;
 
   function beginProfileEdit() {
@@ -238,6 +295,9 @@ export function CommunityMemberProfile({
     setAvatarMediaId(undefined);
     setAvatarPreviewUrl(null);
     setAvatarUpload({ busy: false, progress: 0, stage: "", error: "" });
+    setCoverMediaId(undefined);
+    setCoverPreviewUrl(null);
+    setCoverUpload({ busy: false, progress: 0, stage: "", error: "" });
     setProfileError(false);
     setEditing(true);
   }
@@ -304,6 +364,63 @@ export function CommunityMemberProfile({
     setAvatarUpload({ busy: false, progress: 0, stage: "", error: "" });
   }
 
+  async function selectCover(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    const previousMediaId = coverMediaId;
+    const preview = URL.createObjectURL(file);
+    setCoverPreviewUrl(preview);
+    setCoverMediaId(undefined);
+    setCoverUpload({ busy: true, progress: 0, stage: "Đang tải ảnh lên…", error: "" });
+    if (typeof previousMediaId === "string") {
+      await mediaApi.deleteAsset(previousMediaId).catch(() => undefined);
+    }
+    try {
+      const asset = await uploadMedia(file, "COMMUNITY_COVER", {
+        onProgress: (progress) =>
+          setCoverUpload((current) => ({ ...current, progress })),
+        onStage: (stage) =>
+          setCoverUpload((current) => ({
+            ...current,
+            stage:
+              stage === "inspecting"
+                ? "Đang kiểm tra ảnh an toàn…"
+                : stage === "verifying"
+                  ? "Đang xác nhận ảnh…"
+                  : "Đang tải ảnh lên…",
+          })),
+      });
+      setCoverMediaId(asset.id);
+      setCoverUpload({
+        busy: false,
+        progress: 100,
+        stage: "Ảnh đã tải lên và được xác minh.",
+        error: "",
+      });
+    } catch (error) {
+      setCoverPreviewUrl(null);
+      setCoverUpload({
+        busy: false,
+        progress: 0,
+        stage: "",
+        error:
+          error instanceof Error
+            ? error.message
+            : "Không thể tải ảnh. Vui lòng thử lại.",
+      });
+    }
+  }
+
+  async function clearCover() {
+    if (typeof coverMediaId === "string") {
+      await mediaApi.deleteAsset(coverMediaId).catch(() => undefined);
+    }
+    setCoverMediaId(null);
+    setCoverPreviewUrl(null);
+    setCoverUpload({ busy: false, progress: 0, stage: "", error: "" });
+  }
+
   async function cancelProfileEdit() {
     if (typeof avatarMediaId === "string") {
       await mediaApi.deleteAsset(avatarMediaId).catch(() => undefined);
@@ -311,6 +428,12 @@ export function CommunityMemberProfile({
     setAvatarMediaId(undefined);
     setAvatarPreviewUrl(null);
     setAvatarUpload({ busy: false, progress: 0, stage: "", error: "" });
+    if (typeof coverMediaId === "string") {
+      await mediaApi.deleteAsset(coverMediaId).catch(() => undefined);
+    }
+    setCoverMediaId(undefined);
+    setCoverPreviewUrl(null);
+    setCoverUpload({ busy: false, progress: 0, stage: "", error: "" });
     setEditing(false);
   }
 
@@ -319,9 +442,10 @@ export function CommunityMemberProfile({
     updateProfile.mutate();
   }
 
-  const publicPath = hasPublicUsername(member.username)
-    ? `/u/${encodeURIComponent(member.username)}`
-    : `/community/members/${encodeURIComponent(member.username)}`;
+  const publicPath = communityProfileHref(member.username);
+  const professionalLinks = (member.professionalLinks ?? [])
+    .map(getPublicProfessionalLink)
+    .filter((link) => link !== null);
   async function shareProfile() {
     const url = new URL(publicPath, window.location.origin).href;
     if (navigator.share) {
@@ -352,20 +476,35 @@ export function CommunityMemberProfile({
         </Link>
         <section
           aria-labelledby="community-member-name"
-          className="relative mt-5 overflow-hidden rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5 pt-24 sm:p-7 sm:pt-28"
+          className="relative mt-5 overflow-hidden rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5 pt-40 sm:p-7 sm:pt-48"
           id="community-member-about"
         >
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-16 overflow-hidden bg-[var(--theme-accent)] sm:h-20"
+            className="absolute inset-x-0 top-0 h-32 overflow-hidden bg-[var(--theme-accent)] sm:h-40"
           >
-            <Image
-              alt=""
-              src="/assets/brand/trong-dong.png"
-              width={240}
-              height={240}
-              className="absolute -top-24 right-0 size-60 opacity-30 sm:right-8"
-            />
+            {profileCoverImage ? (
+              <Image
+                alt=""
+                className="object-cover"
+                fill
+                sizes="(max-width: 768px) 100vw, 960px"
+                src={
+                  profileCoverImage.startsWith("blob:")
+                    ? profileCoverImage
+                    : `${profileCoverImage}${profileCoverImage.includes("?") ? "&" : "?"}width=1440`
+                }
+                unoptimized
+              />
+            ) : (
+              <Image
+                alt=""
+                src="/assets/brand/trong-dong.png"
+                width={240}
+                height={240}
+                className="absolute -top-24 right-0 size-60 opacity-30 sm:right-8"
+              />
+            )}
           </div>
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 items-start gap-4 sm:gap-5">
@@ -415,17 +554,17 @@ export function CommunityMemberProfile({
                     ) : null}
                   </div>
                 ) : null}
-                {member.professionalLinks?.length ? (
+                {professionalLinks.length ? (
                   <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-                    {member.professionalLinks.map((link) => (
-                      <li key={link}>
+                    {professionalLinks.map((link) => (
+                      <li key={link.href}>
                         <a
                           className="inline-flex min-h-10 items-center font-semibold text-[var(--theme-accent)] underline underline-offset-4"
-                          href={link}
+                          href={link.href}
                           rel="noreferrer"
                           target="_blank"
                         >
-                          {new URL(link).hostname}
+                          {link.hostname}
                         </a>
                       </li>
                     ))}
@@ -473,7 +612,7 @@ export function CommunityMemberProfile({
               ) : (
                 <Link
                   className={followClass(false)}
-                  href={`/login?next=${encodeURIComponent(`/community/members/${encodeURIComponent(member.username)}`)}`}
+                  href={`/login?next=${encodeURIComponent(publicPath)}`}
                 >
                   Đăng nhập để theo dõi
                 </Link>
@@ -561,7 +700,11 @@ export function CommunityMemberProfile({
                     <input
                       accept={mediaPolicies.AVATAR.accept}
                       className="block min-h-11 w-full text-sm text-[var(--theme-muted)] file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-[var(--theme-accent)] file:px-4 file:font-bold file:text-[var(--theme-accent-contrast)]"
-                      disabled={avatarUpload.busy || updateProfile.isPending}
+                      disabled={
+                        avatarUpload.busy ||
+                        coverUpload.busy ||
+                        updateProfile.isPending
+                      }
                       id="community-avatar-upload"
                       onChange={selectAvatar}
                       type="file"
@@ -599,7 +742,11 @@ export function CommunityMemberProfile({
                     (avatarMediaId !== null && safeAvatarUrl) ? (
                       <button
                         className="mt-2 text-xs font-bold text-[var(--theme-accent)] underline underline-offset-4"
-                        disabled={avatarUpload.busy || updateProfile.isPending}
+                        disabled={
+                          avatarUpload.busy ||
+                          coverUpload.busy ||
+                          updateProfile.isPending
+                        }
                         onClick={() => void clearAvatar()}
                         type="button"
                       >
@@ -609,9 +756,90 @@ export function CommunityMemberProfile({
                   </div>
                 </div>
               </div>
+              <div className="text-sm font-semibold text-[var(--theme-text)] sm:col-span-2">
+                <label htmlFor="community-cover-upload">Ảnh bìa hồ sơ</label>
+                <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,24rem)_1fr] sm:items-center">
+                  <div className="relative h-28 overflow-hidden rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)]">
+                    {coverPreviewUrl ||
+                    (coverMediaId !== null ? safeCoverUrl : null) ? (
+                      <Image
+                        alt=""
+                        className="object-cover"
+                        fill
+                        sizes="(max-width: 640px) 100vw, 384px"
+                        src={coverPreviewUrl || safeCoverUrl || ""}
+                        unoptimized
+                      />
+                    ) : (
+                      <div className="grid size-full place-items-center bg-[var(--theme-accent)] text-xs font-bold text-[var(--theme-accent-contrast)]">
+                        Chưa có ảnh bìa
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <input
+                      accept={mediaPolicies.COMMUNITY_COVER.accept}
+                      className="block min-h-11 w-full text-sm text-[var(--theme-muted)] file:mr-3 file:min-h-10 file:rounded-lg file:border-0 file:bg-[var(--theme-accent)] file:px-4 file:font-bold file:text-[var(--theme-accent-contrast)]"
+                      disabled={
+                        coverUpload.busy ||
+                        avatarUpload.busy ||
+                        updateProfile.isPending
+                      }
+                      id="community-cover-upload"
+                      onChange={selectCover}
+                      type="file"
+                    />
+                    <p className="mt-1 text-xs font-normal text-[var(--theme-muted)]">
+                      JPEG, PNG hoặc WebP · tối đa 5 MB
+                    </p>
+                    {coverUpload.busy ? (
+                      <p
+                        className="mt-2 text-xs font-semibold text-[var(--theme-accent)]"
+                        role="status"
+                      >
+                        {coverUpload.stage}{" "}
+                        {coverUpload.progress > 0
+                          ? `${coverUpload.progress}%`
+                          : ""}
+                      </p>
+                    ) : coverUpload.stage ? (
+                      <p
+                        className="mt-2 text-xs font-semibold text-emerald-700"
+                        role="status"
+                      >
+                        {coverUpload.stage}
+                      </p>
+                    ) : null}
+                    {coverUpload.error ? (
+                      <p
+                        className="mt-2 text-xs font-semibold text-red-700"
+                        role="alert"
+                      >
+                        {coverUpload.error}
+                      </p>
+                    ) : null}
+                    {coverPreviewUrl ||
+                    (coverMediaId !== null && safeCoverUrl) ? (
+                      <button
+                        className="mt-2 text-xs font-bold text-[var(--theme-accent)] underline underline-offset-4"
+                        disabled={
+                          coverUpload.busy ||
+                          avatarUpload.busy ||
+                          updateProfile.isPending
+                        }
+                        onClick={() => void clearCover()}
+                        type="button"
+                      >
+                        Xóa ảnh bìa
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
               <label className="text-sm font-semibold text-[var(--theme-text)] sm:col-span-2">
                 Giới thiệu
                 <textarea
+                  aria-describedby="community-profile-public-visibility"
                   className={profileInputClass}
                   maxLength={500}
                   onChange={(event) =>
@@ -621,6 +849,13 @@ export function CommunityMemberProfile({
                   value={draft.bio}
                 />
               </label>
+              <p
+                className="text-sm text-[var(--theme-muted)] sm:col-span-2"
+                id="community-profile-public-visibility"
+              >
+                Giới thiệu và thông tin chuyên môn hiển thị trên hồ sơ công khai
+                sau khi lưu.
+              </p>
               {!isMembershipStaff &&
               profileTierRank[member.membershipTier ?? "MEMBER"] >= 1 ? (
                 <div className="grid gap-4 border-t border-[var(--theme-border)] pt-4 sm:col-span-2 sm:grid-cols-2">
@@ -695,7 +930,11 @@ export function CommunityMemberProfile({
               <div className="flex flex-wrap gap-2 sm:col-span-2">
                 <button
                   className={followClass(false)}
-                  disabled={updateProfile.isPending || avatarUpload.busy}
+                  disabled={
+                    updateProfile.isPending ||
+                    avatarUpload.busy ||
+                    coverUpload.busy
+                  }
                   type="submit"
                 >
                   {updateProfile.isPending ? (
@@ -708,7 +947,11 @@ export function CommunityMemberProfile({
                 </button>
                 <button
                   className={editCancelClass}
-                  disabled={avatarUpload.busy || updateProfile.isPending}
+                  disabled={
+                    avatarUpload.busy ||
+                    coverUpload.busy ||
+                    updateProfile.isPending
+                  }
                   onClick={() => void cancelProfileEdit()}
                   type="button"
                 >
@@ -737,6 +980,76 @@ export function CommunityMemberProfile({
             </div>
           </dl>
         </section>
+
+        {isSelf ? (
+          <div className="mt-6 flex flex-wrap gap-2">
+            {(["works", "certificates"] as const).map((section) => {
+              const editorOpen = portfolioEditor?.ownerId === member.id;
+              const selected =
+                editorOpen && portfolioEditor.section === section;
+              return (
+                <button
+                  key={section}
+                  className={`${followClass(false)} disabled:opacity-50`}
+                  aria-expanded={selected}
+                  disabled={editorOpen && !selected}
+                  onClick={(event) => {
+                    portfolioEditorTrigger.current = event.currentTarget;
+                    setPortfolioEditor({ ownerId: member.id, section });
+                  }}
+                  type="button"
+                >
+                  {section === "works"
+                    ? "Chỉnh sửa tác phẩm nổi bật"
+                    : "Chỉnh sửa bằng xác lập nổi bật"}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {isSelf && portfolioEditor?.ownerId === member.id ? (
+          <CommunityPortfolioEditor
+            key={`${member.id}:${portfolioEditor.section}`}
+            ownerId={member.id}
+            section={portfolioEditor.section}
+            onClose={() => {
+              setPortfolioEditor(null);
+              portfolioEditorTrigger.current?.focus();
+            }}
+          />
+        ) : null}
+        {portfolio.isSuccess && portfolio.data.length > 0 ? (
+          <section
+            aria-labelledby="community-member-featured-works"
+            className="mt-6 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5"
+          >
+            <h2
+              id="community-member-featured-works"
+              className="text-xl font-bold text-[var(--theme-text)]"
+            >
+              Tác phẩm nổi bật
+            </h2>
+            <CommunityFeaturedWorks works={portfolio.data} />
+          </section>
+        ) : null}
+
+        {featuredCertificates.isSuccess &&
+        featuredCertificates.data.length > 0 ? (
+          <section
+            aria-labelledby="community-member-featured-certificates"
+            className="mt-6 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5"
+          >
+            <h2
+              id="community-member-featured-certificates"
+              className="text-xl font-bold text-[var(--theme-text)]"
+            >
+              Bằng xác lập nổi bật
+            </h2>
+            <CommunityFeaturedWorks
+              works={featuredCertificates.data.map(featuredCertificateLink)}
+            />
+          </section>
+        ) : null}
 
         <nav
           aria-label="Nội dung hồ sơ"
@@ -1017,6 +1330,17 @@ function MemberRow({ member }: { member: CommunityMemberCard }) {
       ) : null}
     </li>
   );
+}
+
+function getPublicProfessionalLink(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password
+      ? url
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function getSafeAvatarUrl(value: string | null): string | null {

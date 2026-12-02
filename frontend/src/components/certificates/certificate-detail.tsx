@@ -22,6 +22,7 @@ import type {
   CertificateVersion,
   CertificateVersionStatus,
 } from "@/lib/api/types";
+import { certificateVerificationPath } from "@/lib/verification/certificate-route";
 
 const statusCopy: Record<
   CertificateVersionStatus,
@@ -80,10 +81,12 @@ function formatDate(value: string | null) {
 }
 
 function VersionTimeline({
+  activeQrPath,
   certificateId,
   certificateNumber,
   versions,
 }: {
+  activeQrPath: string;
   certificateId: string;
   certificateNumber: string;
   versions: CertificateVersion[];
@@ -161,6 +164,54 @@ function VersionTimeline({
                 >
                   Tải PDF phiên bản {version.versionNo}
                 </button>
+              ) : null}
+              {version.qrPayload
+                ? (() => {
+                    const versionPath = certificateVerificationPath(
+                      version.qrPayload,
+                      certificateNumber,
+                    );
+                    const matchesActive = versionPath === activeQrPath;
+                    return (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                        <a
+                          className="font-semibold text-primary-700 underline"
+                          href={versionPath}
+                        >
+                          Trang tra cứu phiên bản {version.versionNo}
+                        </a>
+                        <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-semibold text-neutral-700">
+                          {matchesActive
+                            ? "Khớp mã QR hiện tại"
+                            : "Liên kết riêng của phiên bản"}
+                        </span>
+                      </div>
+                    );
+                  })()
+                : null}
+              {version.qrPayload ? (
+                (() => {
+                  const versionPath = certificateVerificationPath(
+                    version.qrPayload,
+                    certificateNumber,
+                  );
+                  const matchesActive = versionPath === activeQrPath;
+                  return (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <a
+                        className="font-semibold text-primary-700 underline"
+                        href={versionPath}
+                      >
+                        Trang tra cứu phiên bản {version.versionNo}
+                      </a>
+                      <span className="rounded-full bg-neutral-100 px-2 py-0.5 font-semibold text-neutral-700">
+                        {matchesActive
+                          ? "Khớp mã QR hiện tại"
+                          : "Liên kết riêng của phiên bản"}
+                      </span>
+                    </div>
+                  );
+                })()
               ) : null}
               {downloadError === version.versionNo ? (
                 <p className="mt-2 text-sm text-red-700" role="alert">
@@ -340,6 +391,10 @@ export function CertificateDetail({ id }: { id: string }) {
             xóa và vẫn có thể đối chiếu khi cần.
           </p>
           <VersionTimeline
+            activeQrPath={certificateVerificationPath(
+              detail.data.qrPayload,
+              certificate.certificateNumber,
+            )}
             certificateId={id}
             certificateNumber={certificate.certificateNumber}
             versions={versions.data}
@@ -452,7 +507,10 @@ export function CertificateDetail({ id }: { id: string }) {
             </div>
             <a
               className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-neutral-950 text-sm font-bold text-white"
-              href={`/verify/${encodeURIComponent(certificate.certificateNumber)}`}
+              href={certificateVerificationPath(
+                detail.data.qrPayload,
+                certificate.certificateNumber,
+              )}
             >
               Mở trang tra cứu <ExternalLink className="size-4" />
             </a>

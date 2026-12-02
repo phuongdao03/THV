@@ -186,7 +186,7 @@ export function AdminEventsWorkspace() {
   if (!allowed)
     return <p role="alert">Tài khoản chưa có quyền quản lý sự kiện.</p>;
   return (
-    <main className="mx-auto max-w-6xl space-y-8 pb-10">
+    <div className="mx-auto max-w-6xl space-y-8 pb-10">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wide text-[var(--theme-accent)]">
@@ -522,7 +522,7 @@ export function AdminEventsWorkspace() {
           </nav>
         ) : null}
       </section>
-    </main>
+    </div>
   );
 }
 

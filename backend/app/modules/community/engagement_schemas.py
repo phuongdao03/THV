@@ -11,6 +11,50 @@ from app.modules.community.schemas import CommunityAuthorData, CommunitySchema
 _HTML_TAG = re.compile(r"<\s*/?\s*[a-zA-Z][^>]*>")
 
 
+class CommunityPortfolioUpdate(CommunitySchema):
+    work_ids: Annotated[list[UUID], Field(max_length=6)]
+
+    @field_validator("work_ids")
+    @classmethod
+    def validate_unique_work_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("Featured work IDs must be unique.")
+        return value
+
+
+class CommunityPortfolioWorkData(CommunitySchema):
+    id: UUID
+    slug: str
+    title: str
+
+
+class CommunityPortfolioData(CommunitySchema):
+    work_ids: list[UUID]
+    works: list[CommunityPortfolioWorkData]
+
+
+class CommunityFeaturedCertificatesUpdate(CommunitySchema):
+    certificate_ids: Annotated[list[UUID], Field(max_length=6)]
+
+    @field_validator("certificate_ids")
+    @classmethod
+    def validate_unique_certificate_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("Featured certificate IDs must be unique.")
+        return value
+
+
+class CommunityFeaturedCertificateData(CommunitySchema):
+    id: UUID
+    work_slug: str
+    work_title: str
+
+
+class CommunityFeaturedCertificatesData(CommunitySchema):
+    certificate_ids: list[UUID]
+    certificates: list[CommunityFeaturedCertificateData]
+
+
 class CommunityCommentRequest(CommunitySchema):
     content: Annotated[str, Field(min_length=1, max_length=10_000)]
     parent_id: UUID | None = None
@@ -90,6 +134,7 @@ class CommunityMemberProfileEditRequest(CommunitySchema):
     display_name: Annotated[str | None, Field(max_length=120)] = None
     avatar_url: Annotated[str | None, Field(max_length=500)] = None
     avatar_media_id: UUID | None = None
+    cover_media_id: UUID | None = None
     bio: Annotated[str | None, Field(max_length=500)] = None
     professional_title: Annotated[str | None, Field(max_length=120)] = None
     organization: Annotated[str | None, Field(max_length=160)] = None
@@ -193,6 +238,7 @@ class CommunityMemberData(CommunitySchema):
     username: str
     display_name: str
     avatar_url: str | None
+    cover_url: str | None = None
     role_label: str | None
     is_admin: bool
     membership_tier: Literal["MEMBER", "SILVER", "COMPANION", "PRESTIGE"] = "MEMBER"

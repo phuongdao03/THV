@@ -28,6 +28,7 @@ from app.modules.dossiers.schemas import (
     DossierData,
     DossierDetailData,
     DossierStatusHistoryData,
+    DossierSummaryData,
     DossierTypeData,
     DossierTypeVersionData,
     DossierVersionData,
@@ -375,6 +376,23 @@ async def list_dossiers(
 
 
 @router.get(
+    "/summary",
+    response_model=SuccessEnvelope[DossierSummaryData],
+    responses={401: PRIVATE_RESPONSES[401]},
+)
+async def get_dossier_summary(
+    request: Request,
+    principal: CurrentPrincipalDependency,
+    service: DossierServiceDependency,
+) -> SuccessEnvelope[DossierSummaryData]:
+    summary = await service.summarize_dossiers(principal)
+    return SuccessEnvelope(
+        data=DossierSummaryData.model_validate(summary),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.get(
     "/{dossier_id}",
     response_model=SuccessEnvelope[DossierDetailData],
     responses=PRIVATE_RESPONSES,
@@ -414,6 +432,7 @@ async def patch_dossier(
             slug=payload.slug,
             summary=payload.summary,
             visibility=payload.visibility,
+            form_data=payload.form_data,
             provided_fields=frozenset(payload.model_fields_set),
         ),
     )

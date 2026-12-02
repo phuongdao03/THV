@@ -158,7 +158,16 @@ function PostManager() {
           Lưu bản nháp
         </Button>
       </form>
-      <ContentList loading={posts.isPending} title="Bài viết gần đây">
+      <ContentList
+        emptyMessage="Chưa có bài viết nào."
+        error={posts.isError}
+        errorMessage="Không tải được danh sách bài viết."
+        hasData={posts.data !== undefined}
+        hasItems={Boolean(posts.data?.data.length)}
+        loading={posts.isPending}
+        onRetry={() => void posts.refetch()}
+        title="Bài viết gần đây"
+      >
         {posts.data?.data.map((post) => (
           <ContentRow
             key={post.id}
@@ -237,7 +246,16 @@ function PageManager() {
           Lưu trang
         </Button>
       </form>
-      <ContentList loading={pages.isPending} title="Trang nội dung">
+      <ContentList
+        emptyMessage="Chưa có trang nội dung nào."
+        error={pages.isError}
+        errorMessage="Không tải được danh sách trang."
+        hasData={pages.data !== undefined}
+        hasItems={Boolean(pages.data?.length)}
+        loading={pages.isPending}
+        onRetry={() => void pages.refetch()}
+        title="Trang nội dung"
+      >
         {pages.data?.map((page) => (
           <ContentRow
             key={page.id}
@@ -322,7 +340,16 @@ function BannerManager() {
           Lưu banner
         </Button>
       </form>
-      <ContentList loading={banners.isPending} title="Banner chiến dịch">
+      <ContentList
+        emptyMessage="Chưa có banner chiến dịch nào."
+        error={banners.isError}
+        errorMessage="Không tải được danh sách banner."
+        hasData={banners.data !== undefined}
+        hasItems={Boolean(banners.data?.length)}
+        loading={banners.isPending}
+        onRetry={() => void banners.refetch()}
+        title="Banner chiến dịch"
+      >
         {banners.data?.map((banner) => (
           <ContentRow
             key={banner.id}
@@ -390,20 +417,23 @@ function CategoryManager() {
           Lưu danh mục
         </Button>
       </form>
-      <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
-        <div className="border-b border-neutral-200 px-5 py-4">
-          <h2 className="font-bold">Danh mục hiện có</h2>
-        </div>
+      <ContentList
+        emptyMessage="Chưa có danh mục nào."
+        error={categories.isError}
+        errorMessage="Không tải được danh mục."
+        hasData={categories.data !== undefined}
+        hasItems={Boolean(categories.data?.length)}
+        loading={categories.isPending}
+        onRetry={() => void categories.refetch()}
+        title="Danh mục hiện có"
+      >
         {categories.data?.map((category) => (
-          <article
-            className="border-b border-neutral-100 p-5 last:border-0"
-            key={category.id}
-          >
+          <article className="p-5" key={category.id}>
             <h3 className="font-bold">{category.name}</h3>
             <p className="mt-1 text-sm text-neutral-500">/{category.slug}</p>
           </article>
         ))}
-      </section>
+      </ContentList>
     </div>
   );
 }
@@ -465,10 +495,22 @@ function MutationFeedback({ error }: { error: Error | null }) {
 function ContentList({
   title,
   loading,
+  error,
+  errorMessage,
+  onRetry,
+  hasData,
+  hasItems,
+  emptyMessage,
   children,
 }: {
   title: string;
   loading: boolean;
+  error: boolean;
+  errorMessage: string;
+  onRetry: () => void;
+  hasData: boolean;
+  hasItems: boolean;
+  emptyMessage: string;
   children: React.ReactNode;
 }) {
   return (
@@ -481,7 +523,23 @@ function ContentList({
           Đang tải nội dung...
         </p>
       ) : null}
-      <div className="divide-y divide-neutral-100">{children}</div>
+      {error ? (
+        <div className="border-b border-neutral-100 p-5" role="alert">
+          <p className="text-sm text-error">{errorMessage}</p>
+          <Button className="mt-3" onClick={onRetry} variant="outline">
+            Thử lại
+          </Button>
+        </div>
+      ) : null}
+      {hasData ? (
+        <div className="divide-y divide-neutral-100">
+          {hasItems ? (
+            children
+          ) : (
+            <p className="p-5 text-sm text-neutral-500">{emptyMessage}</p>
+          )}
+        </div>
+      ) : null}
     </section>
   );
 }

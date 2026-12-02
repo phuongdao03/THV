@@ -61,7 +61,7 @@ export function AuditWorkspace() {
   const totalPages = Math.max(1, Math.ceil((audit.data?.meta.total ?? 0) / 20));
 
   return (
-    <main className="mx-auto max-w-7xl space-y-4 pb-24 sm:space-y-6 md:pb-0">
+    <div className="mx-auto max-w-7xl space-y-4 pb-24 sm:space-y-6 md:pb-0">
       <header className="grid overflow-hidden border border-ink-900 bg-ink-950 text-white lg:grid-cols-[1fr_22rem]">
         <div className="p-5 sm:p-9">
           <p className="flex items-center gap-2 text-xs font-bold tracking-[0.18em] text-gold-300 uppercase">
@@ -272,9 +272,19 @@ export function AuditWorkspace() {
           </p>
         ) : null}
         {audit.isError ? (
-          <p className="p-6 text-sm text-red-700" role="alert">
-            Không thể tải lịch sử lúc này. Vui lòng thử lại.
-          </p>
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-red-700"
+            role="alert"
+          >
+            <p>Không thể tải lịch sử lúc này. Vui lòng thử lại.</p>
+            <Button
+              disabled={audit.isFetching}
+              onClick={() => void audit.refetch()}
+              variant="outline"
+            >
+              {audit.isFetching ? "Đang tải lại…" : "Thử lại"}
+            </Button>
+          </div>
         ) : null}
         {audit.data?.data.length ? (
           <div
@@ -314,6 +324,6 @@ export function AuditWorkspace() {
           </p>
         ) : null}
       </section>
-    </main>
+    </div>
   );
 }

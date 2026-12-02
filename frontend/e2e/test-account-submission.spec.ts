@@ -182,6 +182,9 @@ test("existing USER with the scoped exemption submits without a payment", async 
     page.getByRole("heading", { name: "Tổng quan hồ sơ" }),
   ).toBeVisible();
   await expect(
+    page.getByRole("heading", { name: "Được miễn phí nộp hồ sơ kiểm thử" }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("navigation", { name: "Các bước hoàn thiện hồ sơ" }),
   ).toHaveCount(0);
   await page.getByText("Xem toàn bộ tiến độ", { exact: true }).click();

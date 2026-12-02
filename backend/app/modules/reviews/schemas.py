@@ -308,6 +308,7 @@ class ReviewAssignmentSummaryData(ReviewSchema):
     dossier_code: str
     dossier_title: str
     version_no: int
+    submitted_at: datetime | None = None
 
 
 class ReviewAssignmentDetailData(ReviewAssignmentSummaryData):

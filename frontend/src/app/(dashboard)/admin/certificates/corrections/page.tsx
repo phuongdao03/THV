@@ -6,7 +6,7 @@ import { RoleGate } from "@/components/auth/role-gate";
 export default function CertificateCorrectionsPage() {
   return (
     <RoleGate allowed={["SUPER_ADMIN"]}>
-      <main className="mx-auto max-w-5xl space-y-6 pb-8">
+      <div className="mx-auto max-w-5xl space-y-6 pb-8">
         <header className="border-b border-neutral-200 pb-6">
           <Link
             className="text-sm font-bold text-primary-700 underline"
@@ -24,7 +24,7 @@ export default function CertificateCorrectionsPage() {
           </p>
         </header>
         <CertificateCorrectionList />
-      </main>
+      </div>
     </RoleGate>
   );
 }

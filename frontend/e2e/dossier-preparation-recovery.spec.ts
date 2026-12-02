@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const mockApiUrl = `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? "4010"}`;
 
-test("preparation survives reload, another device and a conflicting edit", async ({
+test("preparation survives reload, offline edits, and a conflicting tab", async ({
   page,
   context,
   browser,
@@ -44,6 +44,26 @@ test("preparation survives reload, another device and a conflicting edit", async
   await expect(page.getByLabel("Mô tả ngắn")).toHaveValue(
     "Nội dung chưa hoàn tất",
   );
+
+  await context.setOffline(true);
+  try {
+    await page.getByLabel("Mô tả ngắn").fill("Nội dung nhập khi mất mạng");
+    await expect(
+      page.getByRole("button", { name: "Thử lưu lại" }),
+    ).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+  await page.reload();
+  await expect(page.getByLabel("Mô tả ngắn")).toHaveValue(
+    "Nội dung nhập khi mất mạng",
+  );
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Đã lưu phần chuẩn bị trên tài khoản." }),
+  ).toBeVisible();
+
   const other = await browser.newContext({
     baseURL: new URL(page.url()).origin,
   });
@@ -54,11 +74,20 @@ test("preparation survives reload, another device and a conflicting edit", async
     await expect(device.getByLabel("Tên tài sản hoặc tác phẩm")).toHaveValue(
       "Di sản đang chuẩn bị",
     );
-    await device
+    await expect(device.getByLabel("Mô tả ngắn")).toHaveValue(
+      "Nội dung nhập khi mất mạng",
+    );
+  } finally {
+    await other.close();
+  }
+  const tab = await context.newPage();
+  try {
+    await tab.goto("/dossiers/new");
+    await tab
       .getByLabel("Tên tài sản hoặc tác phẩm")
       .fill("Bản từ thiết bị thứ hai");
     await expect(
-      device
+      tab
         .getByRole("status")
         .filter({ hasText: "Đã lưu phần chuẩn bị trên tài khoản." }),
     ).toBeVisible();
@@ -74,7 +103,7 @@ test("preparation survives reload, another device and a conflicting edit", async
       "Bản đang nhập trên máy này",
     );
     await page.screenshot({
-      path: `../docs/ux-evidence-2026-10-27/preparation-conflict-${info.project.name}.png`,
+      path: info.outputPath("preparation-conflict.png"),
       fullPage: true,
       scale: "css",
     });
@@ -89,6 +118,6 @@ test("preparation survives reload, another device and a conflicting edit", async
     ).toBe(true);
     expect(errors).toEqual([]);
   } finally {
-    await other.close();
+    await tab.close();
   }
 });

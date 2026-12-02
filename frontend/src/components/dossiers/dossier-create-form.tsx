@@ -22,6 +22,11 @@ import { dossierKeys } from "@/lib/dossiers/query-keys";
 import { useAuthUser } from "@/lib/auth/user-context";
 import { useDossierPreparation } from "./use-dossier-preparation";
 import { PreparationRecoveryNotice } from "./preparation-recovery-notice";
+import {
+  displayFieldLabel,
+  displayFieldValue,
+  DossierDynamicFieldControl,
+} from "./dossier-dynamic-field";
 
 const schema = z.object({
   title: z.string().trim().min(3, "Tên hồ sơ cần ít nhất 3 ký tự.").max(255),
@@ -31,55 +36,12 @@ const schema = z.object({
 
 type FormValues = z.infer<typeof schema>;
 
-function stringFieldValue(value: unknown): string {
-  return typeof value === "string" || typeof value === "number"
-    ? String(value)
-    : "";
-}
-
-function multiSelectFieldValue(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
 function hasRequiredValue(value: unknown): boolean {
   if (typeof value === "string") return value.trim().length > 0;
   if (typeof value === "number") return Number.isFinite(value);
   if (typeof value === "boolean") return value;
   if (Array.isArray(value)) return value.length > 0;
   return value !== null && value !== undefined;
-}
-
-function displayFieldValue(value: unknown): string {
-  if (Array.isArray(value)) return value.join(", ") || "Chưa điền";
-  if (typeof value === "boolean") return value ? "Có" : "Không";
-  if (typeof value === "string" || typeof value === "number") {
-    return String(value).trim() || "Chưa điền";
-  }
-  return "Chưa điền";
-}
-
-function displayFieldLabel(label: string | undefined, key: string): string {
-  if (key === "registrationNumber" && (!label || label === "Mã số đăng ký")) {
-    return "Số đăng ký của tổ chức/doanh nghiệp";
-  }
-  return label === "Tác giả sáng kiến" ? "Tác giả" : label || key;
-}
-
-function displayFieldHelp(
-  key: string,
-  helpText?: string,
-  required = false,
-): string | undefined {
-  if (helpText) return helpText;
-  if (key === "registrationNumber") {
-    return (
-      "Số ghi trên giấy tờ đăng ký của tổ chức/doanh nghiệp. Không phải mã hồ sơ do hệ thống cấp." +
-      (required ? "" : " Chưa có số này, bạn có thể để trống.")
-    );
-  }
-  return undefined;
 }
 
 function normalizeSearchText(value: string): string {
@@ -738,199 +700,17 @@ export function DossierCreateForm() {
                   bước.
                 </p>
                 {dossierType?.currentVersion.schema.fields.map((field) => (
-                  <div key={field.key}>
-                    <label
-                      className="text-sm font-bold text-neutral-900"
-                      htmlFor={`field-${field.key}`}
-                    >
-                      {displayFieldLabel(field.label, field.key)}
-                      {field.required ? " *" : " (không bắt buộc)"}
-                    </label>
-                    {displayFieldHelp(
-                      field.key,
-                      field.helpText,
-                      field.required,
-                    ) ? (
-                      <p
-                        id={`field-${field.key}-help`}
-                        className="mt-1 text-sm leading-6 text-[var(--theme-muted)]"
-                      >
-                        {displayFieldHelp(
-                          field.key,
-                          field.helpText,
-                          field.required,
-                        )}
-                      </p>
-                    ) : null}
-                    {field.type === "textarea" ? (
-                      <textarea
-                        className="mt-2 min-h-28 w-full resize-y rounded-xl border border-neutral-200 bg-white px-4 py-3 text-base sm:text-sm leading-6"
-                        id={`field-${field.key}`}
-                        onChange={(event) =>
-                          setFormData((current) => ({
-                            ...current,
-                            [field.key]: event.target.value,
-                          }))
-                        }
-                        placeholder={field.placeholder}
-                        required={field.required}
-                        value={stringFieldValue(formData[field.key])}
-                      />
-                    ) : field.type === "select" ? (
-                      <select
-                        className="mt-2 min-h-12 w-full rounded-xl border border-neutral-200 bg-white px-4 text-base sm:text-sm"
-                        id={`field-${field.key}`}
-                        onChange={(event) =>
-                          setFormData((current) => ({
-                            ...current,
-                            [field.key]: event.target.value,
-                          }))
-                        }
-                        required={field.required}
-                        value={stringFieldValue(formData[field.key])}
-                      >
-                        <option value="">Chọn phương án</option>
-                        {(field.options ?? []).map((option) => {
-                          const value =
-                            typeof option === "string" ? option : option.value;
-                          const label =
-                            typeof option === "string"
-                              ? option
-                              : (option.label ?? option.value);
-                          return (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    ) : field.type === "multiselect" ? (
-                      <select
-                        className="mt-2 min-h-28 w-full rounded-xl border border-neutral-200 bg-white px-4 py-3 text-base sm:text-sm"
-                        id={`field-${field.key}`}
-                        multiple
-                        onChange={(event) =>
-                          setFormData((current) => ({
-                            ...current,
-                            [field.key]: Array.from(
-                              event.target.selectedOptions,
-                              (option) => option.value,
-                            ),
-                          }))
-                        }
-                        required={field.required}
-                        value={multiSelectFieldValue(formData[field.key])}
-                      >
-                        {(field.options ?? []).map((option) => {
-                          const value =
-                            typeof option === "string" ? option : option.value;
-                          const label =
-                            typeof option === "string"
-                              ? option
-                              : (option.label ?? option.value);
-                          return (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    ) : field.type === "radio" ? (
-                      <fieldset className="mt-2 grid gap-2 sm:grid-cols-2">
-                        <legend className="sr-only">
-                          {displayFieldLabel(field.label, field.key)}
-                        </legend>
-                        {(field.options ?? []).map((option) => {
-                          const value =
-                            typeof option === "string" ? option : option.value;
-                          const label =
-                            typeof option === "string"
-                              ? option
-                              : (option.label ?? option.value);
-                          return (
-                            <label
-                              className="dossier-choice-option"
-                              key={value}
-                            >
-                              <input
-                                checked={formData[field.key] === value}
-                                name={`field-${field.key}`}
-                                onChange={() =>
-                                  setFormData((current) => ({
-                                    ...current,
-                                    [field.key]: value,
-                                  }))
-                                }
-                                required={field.required}
-                                type="radio"
-                                value={value}
-                              />
-                              <span>{label}</span>
-                            </label>
-                          );
-                        })}
-                      </fieldset>
-                    ) : field.type === "checkbox" ? (
-                      <input
-                        checked={formData[field.key] === true}
-                        className="ml-3 accent-primary-600"
-                        id={`field-${field.key}`}
-                        onChange={(event) =>
-                          setFormData((current) => ({
-                            ...current,
-                            [field.key]: event.target.checked,
-                          }))
-                        }
-                        type="checkbox"
-                      />
-                    ) : (
-                      <input
-                        className="mt-2 min-h-12 w-full rounded-xl border border-neutral-200 bg-white px-4 text-base sm:text-sm"
-                        aria-describedby={
-                          displayFieldHelp(
-                            field.key,
-                            field.helpText,
-                            field.required,
-                          )
-                            ? `field-${field.key}-help`
-                            : undefined
-                        }
-                        id={`field-${field.key}`}
-                        onChange={(event) =>
-                          setFormData((current) => ({
-                            ...current,
-                            [field.key]:
-                              field.type === "number" ||
-                              field.type === "currency"
-                                ? event.target.value === ""
-                                  ? ""
-                                  : Number(event.target.value)
-                                : event.target.value,
-                          }))
-                        }
-                        placeholder={field.placeholder}
-                        required={field.required}
-                        type={
-                          field.type === "phone"
-                            ? "tel"
-                            : field.type === "currency"
-                              ? "number"
-                              : field.type === "address" ||
-                                  field.type === "person" ||
-                                  field.type === "organization" ||
-                                  field.type === "file"
-                                ? "text"
-                                : field.type
-                        }
-                        value={
-                          typeof formData[field.key] === "string" ||
-                          typeof formData[field.key] === "number"
-                            ? String(formData[field.key])
-                            : ""
-                        }
-                      />
-                    )}
-                  </div>
+                  <DossierDynamicFieldControl
+                    field={field}
+                    key={field.key}
+                    onChange={(nextValue) =>
+                      setFormData((current) => ({
+                        ...current,
+                        [field.key]: nextValue,
+                      }))
+                    }
+                    value={formData[field.key]}
+                  />
                 ))}
               </>
             ) : null}
@@ -993,9 +773,9 @@ export function DossierCreateForm() {
                   </div>
                 ))}
               </dl>
-              <p className="mt-3 text-xs leading-5 text-amber-800">
-                Sau khi tạo bản nháp, các mục này chưa thể chỉnh sửa. Hãy quay
-                lại kiểm tra trước khi lưu.
+              <p className="mt-3 text-xs leading-5 text-[var(--theme-muted)]">
+                Bạn vẫn có thể chỉnh sửa lại các mục này khi hồ sơ đang ở trạng
+                thái bản nháp hoặc cần bổ sung.
               </p>
             </div>
           ) : null}

@@ -2,10 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChartNoAxesCombined, Megaphone, RotateCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AdvertisingBookingPanel } from "@/components/advertising/advertising-booking-panel";
-import { AdvertisingCampaignList } from "@/components/advertising/advertising-campaign-list";
+import {
+  AdvertisingCampaignList,
+  campaignStatusLabels,
+} from "@/components/advertising/advertising-campaign-list";
 import { AdvertisingCreativeEditPanel } from "@/components/advertising/advertising-creative-edit-panel";
 import { AdvertisingSetupPanel } from "@/components/advertising/advertising-setup-panel";
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
@@ -18,6 +21,19 @@ function dateLabel(value: string | null): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+const percentage = new Intl.NumberFormat("vi-VN", {
+  style: "percent",
+  maximumFractionDigits: 2,
+});
+
+function remainingTime(end: string, observedAt: number): string {
+  const minutes = Math.ceil((new Date(end).getTime() - observedAt) / 60_000);
+  if (minutes <= 0) return "Đã tới giờ kết thúc";
+  if (minutes < 60) return `Khoảng ${minutes} phút`;
+  if (minutes < 1_440) return `Khoảng ${Math.ceil(minutes / 60)} giờ`;
+  return `Khoảng ${Math.ceil(minutes / 1_440)} ngày`;
 }
 
 export function AdvertisingWorkspace({
@@ -36,6 +52,8 @@ export function AdvertisingWorkspace({
   const [metricsCampaignId, setMetricsCampaignId] = useState<string | null>(
     null,
   );
+  const metricsTrigger = useRef<HTMLButtonElement>(null);
+  const metricsHeading = useRef<HTMLHeadingElement>(null);
   const campaigns = useQuery({
     queryKey: ["advertising-campaigns"],
     queryFn: advertisingApi.campaigns,
@@ -46,6 +64,12 @@ export function AdvertisingWorkspace({
   const editingCampaign = campaigns.data?.find(
     (campaign) => campaign.id === editingCampaignId,
   );
+  const metricsCampaign = campaigns.data?.find(
+    (campaign) => campaign.id === metricsCampaignId,
+  );
+  useEffect(() => {
+    if (metricsCampaignId) metricsHeading.current?.focus();
+  }, [metricsCampaignId]);
   const packages = useQuery({
     queryKey: ["advertising-packages", selectedCampaign?.placementCode],
     queryFn: () => advertisingApi.packages(selectedCampaign!.placementCode),
@@ -166,7 +190,7 @@ export function AdvertisingWorkspace({
         >
           Đang tải chiến dịch…
         </p>
-      ) : campaigns.isError ? (
+      ) : campaigns.isError && !campaigns.data ? (
         <div
           className="rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900"
           role="alert"
@@ -186,7 +210,11 @@ export function AdvertisingWorkspace({
           onCreateCampaign={() => setCreating(true)}
           onEditCreative={setEditingCampaignId}
           onScheduleCampaign={setSelectedCampaignId}
-          onShowMetrics={setMetricsCampaignId}
+          onShowMetrics={(id, trigger) => {
+            metricsTrigger.current = trigger;
+            if (id === metricsCampaignId) metricsHeading.current?.focus();
+            setMetricsCampaignId(id);
+          }}
         />
       )}
 
@@ -229,67 +257,151 @@ export function AdvertisingWorkspace({
         </section>
       ) : null}
 
-      {metricsCampaignId ? (
+      {metricsCampaign ? (
         <section
           className="rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5"
-          aria-live="polite"
+          aria-labelledby="advertising-metrics-heading"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
               <ChartNoAxesCombined
                 aria-hidden="true"
-                className="size-5 text-[var(--theme-accent)]"
+                className="mt-0.5 size-5 shrink-0 text-[var(--theme-accent)]"
               />
-              <div>
-                <h2 className="font-bold">Hiệu quả chiến dịch</h2>
-                <p className="text-xs text-[var(--theme-muted)]">
-                  Bắt đầu {dateLabel(selectedCampaign?.actualStartAt ?? null)}
+              <div className="min-w-0">
+                <h2
+                  id="advertising-metrics-heading"
+                  ref={metricsHeading}
+                  tabIndex={-1}
+                  className="font-bold"
+                >
+                  Hiệu quả chiến dịch
+                </h2>
+                <p className="mt-1 break-words text-sm text-[var(--theme-muted)] [overflow-wrap:anywhere]">
+                  {metricsCampaign.creativeTitle ??
+                    "Chiến dịch chưa có tiêu đề"}
                 </p>
               </div>
             </div>
-            <Button onClick={() => setMetricsCampaignId(null)} variant="ghost">
-              Đóng
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={metrics.isFetching}
+                onClick={() =>
+                  void Promise.all([metrics.refetch(), campaigns.refetch()])
+                }
+                variant="outline"
+              >
+                {metrics.isFetching ? "Đang tải báo cáo…" : "Tải lại báo cáo"}
+              </Button>
+              <Button
+                onClick={() => {
+                  setMetricsCampaignId(null);
+                  metricsTrigger.current?.focus();
+                }}
+                variant="ghost"
+              >
+                Đóng
+              </Button>
+            </div>
           </div>
+          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+            {[
+              ["Trạng thái", campaignStatusLabels[metricsCampaign.status]],
+              ["Vị trí hiển thị", metricsCampaign.placementName],
+              [
+                metricsCampaign.actualStartAt
+                  ? "Bắt đầu phân phối"
+                  : "Bắt đầu theo lịch",
+                dateLabel(
+                  metricsCampaign.actualStartAt ??
+                    metricsCampaign.bookingStartAt,
+                ),
+              ],
+              [
+                metricsCampaign.status === "COMPLETED" &&
+                metricsCampaign.actualEndAt
+                  ? "Kết thúc phân phối"
+                  : "Kết thúc theo lịch",
+                dateLabel(
+                  metricsCampaign.actualEndAt ?? metricsCampaign.bookingEndAt,
+                ),
+              ],
+              ...(metricsCampaign.status === "ACTIVE" &&
+              metricsCampaign.actualEndAt &&
+              metrics.dataUpdatedAt
+                ? [
+                    [
+                      "Thời gian còn lại khi cập nhật",
+                      remainingTime(
+                        metricsCampaign.actualEndAt,
+                        metrics.dataUpdatedAt,
+                      ),
+                    ],
+                  ]
+                : []),
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-[var(--theme-muted)]">{label}</dt>
+                <dd className="mt-1 font-semibold [overflow-wrap:anywhere]">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
           {metrics.isPending ? (
-            <p className="mt-4 text-sm text-[var(--theme-muted)]">
+            <p role="status" className="mt-4 text-sm text-[var(--theme-muted)]">
               Đang tổng hợp…
             </p>
           ) : null}
           {metrics.isError ? (
             <p className="mt-4 text-sm text-rose-800" role="alert">
-              Chưa tải được báo cáo.
+              {metrics.data
+                ? "Chưa cập nhật được báo cáo. Số liệu dưới đây là lần tải gần nhất."
+                : "Chưa tải được báo cáo. Bạn có thể thử tải lại."}
             </p>
           ) : null}
           {metrics.data ? (
-            <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                [
-                  "Lượt phân phối",
-                  metrics.data.deliveryCount.toLocaleString("vi-VN"),
-                ],
-                [
-                  "Lượt hiển thị hợp lệ",
-                  metrics.data.validImpressions.toLocaleString("vi-VN"),
-                ],
-                [
-                  "Lượt nhấp hợp lệ",
-                  metrics.data.validClicks.toLocaleString("vi-VN"),
-                ],
-                [
-                  "Tỷ lệ nhấp",
-                  `${(metrics.data.ctrBasisPoints / 100).toFixed(2)}%`,
-                ],
-              ].map(([label, value]) => (
-                <div
-                  className="rounded-xl bg-[var(--theme-elevated)] p-4"
-                  key={label}
-                >
-                  <dt className="text-xs text-[var(--theme-muted)]">{label}</dt>
-                  <dd className="mt-1 text-xl font-bold">{value}</dd>
-                </div>
-              ))}
-            </dl>
+            <>
+              {metrics.data.deliveryCount === 0 &&
+              metrics.data.validImpressions === 0 &&
+              metrics.data.validClicks === 0 ? (
+                <p className="mt-4 text-sm text-[var(--theme-muted)]">
+                  Chưa ghi nhận lượt phân phối hoặc tương tác.
+                </p>
+              ) : null}
+              <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  [
+                    "Lượt phân phối",
+                    metrics.data.deliveryCount.toLocaleString("vi-VN"),
+                  ],
+                  [
+                    "Lượt hiển thị hợp lệ",
+                    metrics.data.validImpressions.toLocaleString("vi-VN"),
+                  ],
+                  [
+                    "Lượt nhấp hợp lệ",
+                    metrics.data.validClicks.toLocaleString("vi-VN"),
+                  ],
+                  [
+                    "Tỷ lệ nhấp",
+                    metrics.data.validImpressions > 0
+                      ? percentage.format(metrics.data.ctrBasisPoints / 10_000)
+                      : "Chưa có dữ liệu",
+                  ],
+                ].map(([label, value]) => (
+                  <div
+                    className="rounded-xl bg-[var(--theme-elevated)] p-4"
+                    key={label}
+                  >
+                    <dt className="text-xs text-[var(--theme-muted)]">
+                      {label}
+                    </dt>
+                    <dd className="mt-1 text-xl font-bold">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
           ) : null}
         </section>
       ) : null}

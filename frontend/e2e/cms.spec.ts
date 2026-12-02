@@ -46,27 +46,92 @@ test("content admin creates, previews and publishes a sanitized post", async ({
   await expect(page.getByText("PUBLISHED")).toBeVisible();
 });
 
-test("content admin previews and publishes a public work", async ({
-  page,
-  isMobile,
-}) => {
-  if (isMobile) await page.setViewportSize({ width: 393, height: 600 });
-  await page.goto("/admin/content");
-  await page.getByRole("button", { name: /Di sản số THV/ }).click();
-  await expect(page.getByLabel("Tiêu đề công khai")).toHaveValue(
-    "Di sản số THV",
-  );
-  await page.getByRole("button", { name: "Xem trước" }).click();
-  await expect(page.getByText(/Tác phẩm số đã hoàn tất/)).toBeVisible();
-  await page.getByRole("button", { name: "Đóng xem trước" }).click();
-  await page.getByRole("button", { name: "Xuất bản" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Xuất bản" })
-    .click();
-  await expect(page.getByRole("button", { name: "Ẩn tác phẩm" })).toBeVisible();
-});
+for (const action of ["Ẩn tác phẩm", "Tạm ngưng", "Lưu trữ"]) {
+  test(`content admin previews and publishes, then restricts an old guest link (${action})`, async ({
+    browser,
+    page,
+    isMobile,
+  }) => {
+    if (isMobile) await page.setViewportSize({ width: 393, height: 600 });
+    await page.goto("/admin/content");
+    await page.getByRole("button", { name: /Di sản số THV/ }).click();
+    await expect(page.getByLabel("Tiêu đề công khai")).toHaveValue(
+      "Di sản số THV",
+    );
+    await page.getByRole("button", { name: "Xem trước" }).click();
+    await expect(page.getByText(/Tác phẩm số đã hoàn tất/)).toBeVisible();
+    const guestLink = page.getByRole("link", {
+      name: "Mở trang khách đang thấy",
+    });
+    await expect(guestLink).toHaveCount(0);
+    const baseURL = new URL(page.url()).origin;
+    const guest = await browser.newContext({ baseURL });
+    try {
+      const slug = "di-san-so-tinh-hoa-viet";
+      expect(
+        (await guest.request.get(`/api/v1/public/works/${slug}`)).status(),
+      ).toBe(404);
+      await page.getByRole("button", { name: "Đóng xem trước" }).click();
+      await page.getByRole("button", { name: "Xuất bản" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Xuất bản" })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "Ẩn tác phẩm" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Xem trước" }).click();
+      await expect(guestLink).toHaveAttribute("href", `/works/${slug}`);
+      const guestPage = await guest.newPage();
+      await guestPage.goto(`/works/${slug}`);
+      await expect(
+        guestPage.getByRole("heading", { name: "Di sản số THV" }),
+      ).toBeVisible();
+      await expect(
+        guestPage.getByText(/Tác phẩm số đã hoàn tất/),
+      ).toBeVisible();
+      await expect(
+        guestPage.getByText(/Một bản giới thiệu công khai/),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Đóng xem trước" }).click();
+      await page.getByRole("button", { name: action, exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText(/khách sẽ không mở được/i)).toBeVisible();
+      if (action !== "Ẩn tác phẩm") {
+        await dialog.getByLabel("Lý do").fill("Rà soát nội dung công bố.");
+      }
+      await dialog
+        .getByRole("button", {
+          name: action === "Ẩn tác phẩm" ? action : "Xác nhận",
+          exact: true,
+        })
+        .click();
+      await expect(dialog).toBeHidden();
+      await page.getByRole("button", { name: "Xem trước" }).click();
+      await expect(guestLink).toHaveCount(0);
+      expect(
+        (await guest.request.get(`/api/v1/public/works/${slug}`)).status(),
+      ).toBe(404);
+      await guestPage.reload();
+      const missingWork = guestPage.getByRole("heading", {
+        name: "Không tìm thấy đề cử",
+      });
+      await expect(missingWork).toBeVisible();
+      await expect(
+        guestPage
+          .getByRole("status")
+          .filter({ has: missingWork })
+          .getByRole("link", { name: "Tra cứu bằng xác lập", exact: true }),
+      ).toHaveAttribute("href", "/verify");
+      await expect(
+        guestPage.getByText(/Một bản giới thiệu công khai/),
+      ).toHaveCount(0);
+    } finally {
+      await guest.close();
+    }
+  });
+}
 
 test("mobile work preview uses its own width instead of desktop breakpoints", async ({
   page,

@@ -102,6 +102,18 @@ describe("PaymentHistoryWorkspace", () => {
     expect(screen.getByText("Khởi tạo → Đang xác nhận")).toBeDefined();
   });
 
+  it("retries a failed payment detail request in place", async () => {
+    detailMock.mockRejectedValueOnce(new Error("Temporary outage"));
+    renderWorkspace();
+    await screen.findByText("THV-001 · Hồ sơ di sản");
+    fireEvent.click(screen.getByRole("button", { name: "Chi tiết" }));
+
+    expect(await screen.findByRole("alert")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Tải lại chi tiết" }));
+
+    expect(await screen.findByText("Lịch sử trạng thái")).toBeDefined();
+  });
+
   it("passes status and search terms to the server when filtering", async () => {
     renderWorkspace();
     await screen.findByText("THV-001 · Hồ sơ di sản");

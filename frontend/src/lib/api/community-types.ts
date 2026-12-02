@@ -89,6 +89,7 @@ export interface CommunityMemberProfile {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  coverUrl?: string | null;
   roleLabel?: string | null;
   isAdmin?: boolean;
   membershipTier?: MembershipTier;
@@ -102,6 +103,28 @@ export interface CommunityMemberProfile {
   followerCount: number;
   followingCount: number;
   viewerIsFollowing: boolean;
+}
+
+export interface CommunityPortfolioWork {
+  id: string;
+  slug: string;
+  title: string;
+}
+
+export interface CommunityPortfolio {
+  workIds: string[];
+  works: CommunityPortfolioWork[];
+}
+
+export interface CommunityFeaturedCertificate {
+  id: string;
+  workSlug: string;
+  workTitle: string;
+}
+
+export interface CommunityFeaturedCertificates {
+  certificateIds: string[];
+  certificates: CommunityFeaturedCertificate[];
 }
 
 export interface CommunityMemberDirectoryItem {
@@ -144,6 +167,7 @@ export interface CommunityProfileUpdateInput {
   displayName?: string | null;
   avatarUrl?: string | null;
   avatarMediaId?: string | null;
+  coverMediaId?: string | null;
   bio?: string | null;
   professionalTitle?: string | null;
   organization?: string | null;

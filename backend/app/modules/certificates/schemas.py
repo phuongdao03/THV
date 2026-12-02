@@ -130,6 +130,7 @@ class CertificateVersionData(CertificateSchema):
     blockchain_transaction_id: UUID | None
     pdf_ready: bool
     created_at: datetime
+    qr_payload: str | None = None
     content: CertificateContentRequest | None = None
 
 

@@ -74,26 +74,32 @@ export function dossierProgress(input: ProgressInput) {
     label: "Quyết định hồ sơ",
     statuses: ["APPROVED", "REJECTED"],
   };
+  const blockchain: Stage = {
+    key: "blockchain",
+    label: "Ghi nhận blockchain",
+    statuses: ["PAID", "ANCHOR_PENDING"],
+  };
   const certificate: Stage = {
     key: "certificate",
-    label: "Hoàn thiện bằng xác lập",
-    statuses: ["PAID", "ANCHOR_PENDING", "ANCHORED", "CERTIFICATE_ISSUED"],
+    label: "Phát hành bằng xác lập",
+    statuses: ["ANCHORED", "CERTIFICATE_ISSUED"],
   };
   const publication: Stage = {
     key: "publication",
     label: "Công bố",
     statuses: ["PUBLISHED"],
   };
+  const recognition = [blockchain, certificate, publication];
   const definitions = modern
-    ? [preparation, fee, intake, review, decision, certificate, publication]
-    : [preparation, intake, review, decision, fee, certificate, publication];
+    ? [preparation, fee, intake, review, decision, ...recognition]
+    : [preparation, intake, review, decision, fee, ...recognition];
   const last = history.at(-1);
   const pausedStatus =
     status === "NEEDS_SUPPLEMENT" ? last?.fromStatus : status;
   const current =
     status === "APPROVED"
       ? feeTime
-        ? certificate
+        ? blockchain
         : fee
       : (definitions.find((s) => s.statuses.includes(pausedStatus ?? status)) ??
         intake);
@@ -117,20 +123,26 @@ export function dossierProgress(input: ProgressInput) {
       stage.key === "publication" && status === "PUBLISHED"
         ? history.find((item) => item.toStatus === "PUBLISHED")
         : null;
-    const issued =
-      stage.key === "certificate"
-        ? history.find((item) => item.toStatus === "CERTIFICATE_ISSUED")
-        : null;
+    const milestoneStatus =
+      stage === blockchain
+        ? "ANCHORED"
+        : stage === certificate
+          ? "CERTIFICATE_ISSUED"
+          : null;
+    const milestoneAt = milestoneStatus
+      ? history.find((item) => item.toStatus === milestoneStatus)?.createdAt
+      : null;
+    const completionAt = milestoneStatus ? milestoneAt : exit?.createdAt;
     const approved =
       stage.key === "decision" && status === "APPROVED"
         ? history.find((item) => item.toStatus === "APPROVED")
         : null;
     const complete = Boolean(
-      exit ||
+      completionAt ||
+        status === milestoneStatus ||
         settledAt ||
         legacyFeeComplete ||
         finalEvent ||
-        issued ||
         (stage.key === "decision" && status === "APPROVED") ||
         (stage.key === "publication" && status === "PUBLISHED"),
     );
@@ -146,17 +158,19 @@ export function dossierProgress(input: ProgressInput) {
             ? "complete"
             : stage.key === current.key
               ? "current"
-              : "pending",
+              : stage === blockchain &&
+                  (status === "CERTIFICATE_ISSUED" || status === "PUBLISHED")
+                ? "unverified"
+                : "pending",
       completedAt:
         settledAt ??
         (legacyFeeComplete
           ? (history.find((item) => item.toStatus === "PAID")?.createdAt ??
             null)
           : null) ??
-        issued?.createdAt ??
         approved?.createdAt ??
         finalEvent?.createdAt ??
-        exit?.createdAt ??
+        completionAt ??
         null,
       detail:
         stage.key === "fee" && submissionFeeWaivedAt

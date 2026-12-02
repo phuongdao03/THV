@@ -104,10 +104,18 @@ export function SimilarityCaseQueue() {
   if (cases.isError)
     return (
       <div
-        className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm font-semibold text-red-800"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 p-6 text-sm font-semibold text-red-800"
         role="alert"
       >
-        Chưa thể tải danh sách phân công.
+        <p>Chưa thể tải danh sách phân công.</p>
+        <button
+          className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-100"
+          disabled={cases.isFetching}
+          onClick={() => void cases.refetch()}
+          type="button"
+        >
+          {cases.isFetching ? "Đang tải lại…" : "Thử lại"}
+        </button>
       </div>
     );
   if (!cases.data.data.length)

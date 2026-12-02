@@ -115,6 +115,7 @@ class CertificateService:
         self,
         principal: AuthPrincipal,
         *,
+        dossier_id: UUID | None = None,
         page: int,
         page_size: int,
     ) -> tuple[tuple[CertificateView, ...], int]:
@@ -122,6 +123,7 @@ class CertificateService:
         async with self._session.begin():
             rows, total = await self._certificates.list_accessible(
                 principal.user_id,
+                dossier_id=dossier_id,
                 offset=(page - 1) * page_size,
                 limit=page_size,
             )

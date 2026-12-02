@@ -754,8 +754,10 @@ export function PublicWorkEditor({
                     : undefined
                 }
                 loading={preview.isPending}
+                hasUnsavedChanges={isDirty}
                 mode={previewMode}
                 onMode={setPreviewMode}
+                savedPublication={detail.data}
               />
             ) : (
               <form
@@ -1207,7 +1209,7 @@ export function PublicWorkEditor({
         description={
           pendingAction === "publish"
             ? "Tác phẩm sẽ xuất hiện trong danh mục công khai ngay lập tức."
-            : "Tác phẩm sẽ không còn xuất hiện trong danh mục công khai."
+            : "Tác phẩm sẽ rời danh mục công khai. Khách sẽ không mở được tác phẩm qua liên kết đã chia sẻ."
         }
         isPending={transition.isPending}
         onCancel={() => setPendingAction(undefined)}
@@ -1987,21 +1989,53 @@ function CoverImage({ media }: { media: PublicWorkPreview["media"][number] }) {
 
 function PreviewPanel({
   data,
+  hasUnsavedChanges,
   loading,
   mode,
   onMode,
+  savedPublication,
 }: {
   data: Awaited<ReturnType<typeof publicWorkAdminApi.preview>> | undefined;
+  hasUnsavedChanges: boolean;
   loading: boolean;
   mode: "desktop" | "mobile";
   onMode: (mode: "desktop" | "mobile") => void;
+  savedPublication: Pick<
+    PublicWorkEditorData,
+    "slug" | "publicationStatus" | "publishedAt" | "visibility"
+  >;
 }) {
+  const guestCanOpen =
+    savedPublication.publicationStatus === "PUBLISHED" &&
+    Boolean(savedPublication.publishedAt) &&
+    (savedPublication.visibility === "PUBLIC" ||
+      savedPublication.visibility === "UNLISTED");
   return (
     <div className="min-w-0 bg-neutral-100 px-2 py-4 sm:p-6">
-      <div className="mb-5 flex items-center justify-between gap-3">
-        <p className="text-sm font-bold text-neutral-700">
-          Xem như người dùng · chưa công bố
-        </p>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1 text-sm text-neutral-700">
+          <p className="font-bold">Xem trước nội dung công khai</p>
+          <p>
+            {guestCanOpen
+              ? savedPublication.visibility === "PUBLIC"
+                ? "Khách có thể tìm thấy tác phẩm trong danh mục."
+                : "Khách cần có liên kết để mở tác phẩm."
+              : "Khách chưa thể mở tác phẩm."}
+          </p>
+          {hasUnsavedChanges ? (
+            <p>Bản xem trước có thay đổi chưa lưu.</p>
+          ) : null}
+          {guestCanOpen ? (
+            <Link
+              className="inline-flex min-h-11 items-center font-semibold text-primary-700 underline"
+              href={`/works/${encodeURIComponent(savedPublication.slug)}`}
+              rel="noopener"
+              target="_blank"
+            >
+              Mở trang khách đang thấy
+            </Link>
+          ) : null}
+        </div>
         <div className="flex shrink-0 rounded-xl border border-neutral-200 bg-white p-1">
           <button
             aria-label="Xem bản desktop"
@@ -2096,8 +2130,8 @@ function ReasonDialog({
         </h2>
         <p className="mt-2 text-sm leading-6 text-neutral-600">
           {action === "archive"
-            ? "Tác phẩm sẽ rời danh mục công khai. Lý do lưu trữ được giữ trong nhật ký để có thể đối chiếu về sau. Bằng xác lập đã cấp vẫn tra cứu được."
-            : "Lý do được lưu trong nhật ký kiểm toán và không hiển thị công khai."}
+            ? "Tác phẩm sẽ rời danh mục công khai và khách sẽ không mở được liên kết đã chia sẻ. Bằng xác lập đã cấp vẫn tra cứu được theo số bằng. Lý do lưu trữ được giữ trong nhật ký."
+            : "Khách sẽ không mở được tác phẩm qua liên kết đã chia sẻ trong thời gian tạm ngưng. Lý do được lưu trong nhật ký kiểm toán."}
         </p>
         <label className="mt-4 block text-sm font-bold">
           Lý do

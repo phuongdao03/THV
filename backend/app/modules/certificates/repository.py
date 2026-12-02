@@ -158,6 +158,7 @@ class CertificateRepository:
         self,
         user_id: UUID,
         *,
+        dossier_id: UUID | None = None,
         offset: int,
         limit: int,
     ) -> tuple[tuple[CertificateRow, ...], int]:
@@ -173,10 +174,13 @@ class CertificateRepository:
             Dossier.owner_user_id == user_id,
             Dossier.organization_id.in_(membership),
         )
-        statement = self._detail_statement().where(
+        criteria = [
             condition,
             CertificateVersion.status == CertificateVersionStatus.ACTIVE,
-        )
+        ]
+        if dossier_id is not None:
+            criteria.append(Certificate.dossier_id == dossier_id)
+        statement = self._detail_statement().where(*criteria)
         rows = (
             await self._session.execute(
                 statement.order_by(Certificate.issued_at.desc())
@@ -193,9 +197,7 @@ class CertificateRepository:
                 (CertificateVersion.certificate_id == Certificate.id)
                 & (CertificateVersion.version_no == Certificate.current_version_no),
             )
-            .where(
-                condition, CertificateVersion.status == CertificateVersionStatus.ACTIVE
-            )
+            .where(*criteria)
         )
         return tuple(cast(CertificateRow, row) for row in rows), int(total or 0)
 

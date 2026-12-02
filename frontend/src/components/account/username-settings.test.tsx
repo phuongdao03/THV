@@ -28,8 +28,19 @@ it("saves a normalized username and explains its login purpose", async () => {
     </QueryClientProvider>,
   );
   const input = await screen.findByLabelText("Username");
+  expect(
+    screen
+      .getByRole("link", { name: "Xem hồ sơ công khai" })
+      .getAttribute("href"),
+  ).toBe("/u/old_name");
   await userEvent.clear(input);
   await userEvent.type(input, "Lan_Anh");
+  expect(
+    screen
+      .getByRole("link", { name: "Xem hồ sơ công khai" })
+      .getAttribute("href"),
+  ).toBe("/u/old_name");
+  api.currentProfile.mockResolvedValue({ username: "lan_anh" });
   await userEvent.click(
     screen.getByRole("button", { name: "Lưu tên đăng nhập" }),
   );
@@ -37,4 +48,9 @@ it("saves a normalized username and explains its login purpose", async () => {
     expect(api.updateProfile).toHaveBeenCalledWith({ username: "lan_anh" }),
   );
   expect(await screen.findByText("Đã lưu tên đăng nhập.")).toBeDefined();
+  expect(
+    screen
+      .getByRole("link", { name: "Xem hồ sơ công khai" })
+      .getAttribute("href"),
+  ).toBe("/u/lan_anh");
 });

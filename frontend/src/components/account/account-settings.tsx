@@ -15,6 +15,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { ApiError, organizationApi, profileApi } from "@/lib/api/client";
 import type { ProfileUpdate } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
@@ -117,15 +118,25 @@ export function AccountSettings() {
         <div className="min-w-0 space-y-4">
           {tab === "profile" && <UsernameSettings />}
           {queryError ? (
-            <p
-              className="flex items-center gap-2 rounded-xl border border-error bg-primary-50 p-4 text-sm font-medium text-error"
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-error bg-primary-50 p-4"
               role="alert"
             >
-              <CircleAlert aria-hidden="true" className="size-5" />
-              {queryError instanceof ApiError
-                ? queryError.message
-                : "Không thể tải dữ liệu tài khoản. Vui lòng thử lại."}
-            </p>
+              <p className="flex items-center gap-2 text-sm font-medium text-error">
+                <CircleAlert aria-hidden="true" className="size-5" />
+                {queryError instanceof ApiError
+                  ? queryError.message
+                  : "Không thể tải dữ liệu tài khoản. Vui lòng thử lại."}
+              </p>
+              {tab === "organization" && organizationsQuery.isError ? (
+                <Button
+                  onClick={() => void organizationsQuery.refetch()}
+                  variant="outline"
+                >
+                  Thử lại
+                </Button>
+              ) : null}
+            </div>
           ) : null}
 
           <div

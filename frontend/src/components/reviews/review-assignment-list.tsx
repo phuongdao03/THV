@@ -188,10 +188,15 @@ export function ReviewAssignmentList({
                 <h2 className="mt-3 text-lg font-bold tracking-tight">
                   {item.dossierTitle}
                 </h2>
-                <p className="mt-2 flex items-center gap-2 text-xs font-medium text-[var(--theme-muted)]">
-                  <CalendarClock aria-hidden="true" className="size-4" />
-                  Hạn xử lý: {formatDate(item.assignment.dueAt)}
-                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium text-[var(--theme-muted)]">
+                  <p className="flex items-center gap-2">
+                    <CalendarClock aria-hidden="true" className="size-4" />
+                    Hạn xử lý: {formatDate(item.assignment.dueAt)}
+                  </p>
+                  {item.submittedAt ? (
+                    <p>Ngày nộp: {formatDate(item.submittedAt)}</p>
+                  ) : null}
+                </div>
               </div>
               <Link
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-elevated)] px-4 text-sm font-bold text-[var(--theme-text)] hover:border-[var(--theme-accent)] hover:text-[var(--theme-accent)]"

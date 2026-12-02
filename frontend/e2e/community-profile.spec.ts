@@ -134,6 +134,12 @@ test("old vanity usernames redirect to the same member's current handle", async 
   await page.route("**/api/v1/community/members/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/posts")) return route.fulfill({ json: envelope([]) });
+    if (path.endsWith("/featured-certificates"))
+      return route.fulfill({
+        json: envelope([
+          { id: "certificate-1", workSlug: "gom-lang", workTitle: "Gốm làng" },
+        ]),
+      });
     return route.fulfill({
       json: envelope({
         ...author,
@@ -154,4 +160,200 @@ test("old vanity usernames redirect to the same member's current handle", async 
     page.getByRole("heading", { name: "Lan Anh", level: 1 }),
   ).toBeVisible();
   await expect(page.getByText("@lan_anh", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Bằng xác lập nổi bật", exact: true })
+      .getByRole("link", { name: "Gốm làng" }),
+  ).toHaveAttribute("href", "/works/gom-lang");
+  await expect(
+    page.getByRole("link", { name: "Đăng nhập để theo dõi" }),
+  ).toHaveAttribute("href", "/login?next=%2Fu%2Flan_anh");
+});
+
+test("the owner edits featured works and certificates independently", async ({
+  context,
+  page,
+}) => {
+  const first = {
+    id: "work-1",
+    slug: "nghe-truyen-thong",
+    title: "Nghề truyền thống",
+  };
+  const second = {
+    id: "work-2",
+    slug: "gom-lang",
+    title: "Gốm làng",
+  };
+  let saved = { workIds: [first.id], works: [first] };
+  const certificate = {
+    id: "certificate-1",
+    workSlug: first.slug,
+    workTitle: first.title,
+  };
+  let savedCertificates: (typeof certificate)[] = [];
+  let certificateIsPublic = true;
+  let coverUrl: string | null = "/api/v1/community/covers/cover-e2e";
+  const memberProfile = () => ({
+    id: "c57912cc-714c-4ab5-9fd9-1c5b38cd902b",
+    username: "lan_anh",
+    displayName: "Lan Anh",
+    avatarUrl: null,
+    coverUrl,
+    membershipTier: "SILVER",
+    bio: "Ghi chép về nghề truyền thống.",
+    joinedAt: "2026-01-01T00:00:00Z",
+    publishedPostCount: 0,
+    followerCount: 0,
+    followingCount: 0,
+    viewerIsFollowing: false,
+    professionalLinks: [
+      "old-profile",
+      "http://legacy.example",
+      "https://studio.example/works",
+    ],
+  });
+  await context.addCookies([
+    {
+      name: "cns_access",
+      value: "e2e-access",
+      domain: "127.0.0.1",
+      path: "/",
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await page.route("**/api/v1/community/covers/**", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 1"><path fill="#355b53" d="M0 0h4v1H0z"/></svg>',
+    }),
+  );
+  await page.route("**/api/v1/community/members/**", (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (
+      pathname.endsWith("/members/me") &&
+      route.request().method() === "PATCH"
+    ) {
+      expect(route.request().postDataJSON()).toHaveProperty("coverMediaId", null);
+      coverUrl = null;
+      return route.fulfill({ json: envelope(memberProfile()) });
+    }
+    if (pathname.endsWith("/me/featured-certificates/eligible"))
+      return route.fulfill({ json: envelope([certificate]) });
+    if (pathname.endsWith("/me/featured-certificates")) {
+      if (route.request().method() === "PUT") {
+        expect(route.request().postDataJSON()).toEqual({
+          certificateIds: [certificate.id],
+        });
+        savedCertificates = [certificate];
+      }
+      return route.fulfill({
+        json: envelope({
+          certificateIds: savedCertificates.map(({ id }) => id),
+          certificates: savedCertificates,
+        }),
+      });
+    }
+    if (pathname.endsWith("/featured-certificates"))
+      return route.fulfill({
+        json: envelope(certificateIsPublic ? savedCertificates : []),
+      });
+    if (pathname.endsWith("/me/portfolio/eligible-works")) {
+      const works = searchParams.has("hasPublicCertificate")
+        ? [first]
+        : [first, second];
+      return route.fulfill({ json: envelope(works) });
+    }
+    if (pathname.endsWith("/me/portfolio")) {
+      if (route.request().method() === "PUT") {
+        expect(route.request().postDataJSON()).toEqual({
+          workIds: [second.id, first.id],
+        });
+        saved = { workIds: [second.id, first.id], works: [second, first] };
+      }
+      return route.fulfill({ json: envelope(saved) });
+    }
+    if (pathname.endsWith("/portfolio"))
+      return route.fulfill({ json: envelope(saved.works) });
+    if (pathname.endsWith("/posts"))
+      return route.fulfill({ json: envelope([]) });
+    return route.fulfill({ json: envelope(memberProfile()) });
+  });
+
+  await page.goto("/u/lan_anh");
+  await expect(
+    page.getByRole("link", { name: "Nghề truyền thống", exact: true }),
+  ).toHaveAttribute("href", "/works/nghe-truyen-thong");
+  await expect(
+    page.getByRole("link", { name: "studio.example", exact: true }),
+  ).toHaveAttribute("href", "https://studio.example/works");
+  await expect(page.getByRole("link", { name: "legacy.example" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "Chỉnh sửa hồ sơ" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Giới thiệu" }),
+  ).toHaveAccessibleDescription(/hiển thị trên hồ sơ công khai sau khi lưu/i);
+  const coverImages = page.locator('img[src*="community/covers/cover-e2e"]');
+  await expect(coverImages.first()).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  await page.getByRole("button", { name: "Xóa ảnh bìa" }).click();
+  await expect(coverImages).toHaveCount(0);
+  await page.getByRole("button", { name: "Lưu hồ sơ" }).click();
+  await expect(coverImages).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Chỉnh sửa tác phẩm nổi bật" })
+    .click();
+  const certificateFilter = page.getByRole("checkbox", {
+    name: "Có bằng xác lập đang hiển thị công khai",
+  });
+  await certificateFilter.check();
+  await expect(
+    page.getByRole("button", { name: "Đã chọn: Nghề truyền thống" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Chọn: Gốm làng", exact: true }),
+  ).toHaveCount(0);
+  await certificateFilter.uncheck();
+  await page.getByRole("button", { name: "Chọn: Gốm làng" }).click();
+  await page.getByRole("button", { name: "Đưa lên: Gốm làng" }).press("Enter");
+  await page.getByRole("button", { name: "Xem trước tác phẩm" }).click();
+  const editor = page.getByRole("region", {
+    name: "Chỉnh sửa tác phẩm nổi bật",
+  });
+  await expect(editor.getByRole("link").first()).toHaveText(second.title);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()!.width + 1);
+  await editor.getByRole("button", { name: "Lưu tác phẩm nổi bật" }).click();
+  await expect(editor.getByText("Đã lưu tác phẩm nổi bật.")).toBeVisible();
+  const published = page.getByRole("region", {
+    name: "Tác phẩm nổi bật",
+    exact: true,
+  });
+  await expect(published.getByRole("link").first()).toHaveText(second.title);
+  await editor.getByRole("button", { name: "Đóng trình chỉnh sửa" }).click();
+  await page
+    .getByRole("button", { name: "Chỉnh sửa bằng xác lập nổi bật" })
+    .click();
+  await page.getByRole("button", { name: "Chọn: Nghề truyền thống" }).click();
+  await page.getByRole("button", { name: "Xem trước bằng xác lập" }).click();
+  const certificateEditor = page.getByRole("region", {
+    name: "Chỉnh sửa bằng xác lập nổi bật",
+  });
+  await expect(certificateEditor.getByRole("link")).toHaveText(first.title);
+  await certificateEditor
+    .getByRole("button", { name: "Lưu bằng xác lập nổi bật" })
+    .click();
+  const featuredCertificates = page.getByRole("region", {
+    name: "Bằng xác lập nổi bật",
+    exact: true,
+  });
+  await expect(featuredCertificates.getByRole("link")).toHaveText(first.title);
+  certificateIsPublic = false;
+  await page.reload();
+  await expect(published.getByRole("link").first()).toHaveText(second.title);
+  await expect(featuredCertificates).toHaveCount(0);
 });

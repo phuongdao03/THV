@@ -882,6 +882,12 @@ describe("PublicWorkEditor", () => {
     await user.click(screen.getByRole("button", { name: "Xem trước" }));
     expect(await screen.findByText(work.shortDescription)).toBeTruthy();
     expect(
+      screen.getByText("Bản xem trước có thay đổi chưa lưu."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Mở trang khách đang thấy" }),
+    ).toBeNull();
+    expect(
       screen
         .getByRole("link", { name: /Xem và kiểm tra bằng xác lập/ })
         .getAttribute("href"),
@@ -952,6 +958,35 @@ describe("PublicWorkEditor", () => {
       }),
     ).toBeNull();
   });
+
+  it.each([
+    ["PUBLIC", "Khách có thể tìm thấy tác phẩm trong danh mục.", true],
+    ["UNLISTED", "Khách cần có liên kết để mở tác phẩm.", true],
+    ["PRIVATE", "Khách chưa thể mở tác phẩm.", false],
+  ] as const)(
+    "shows guest access for a saved %s publication",
+    async (visibility, message, accessible) => {
+      const user = userEvent.setup();
+      vi.mocked(publicWorkAdminApi.get).mockResolvedValue({
+        ...work,
+        publicationStatus: "PUBLISHED",
+        visibility,
+        publishedAt: "2026-11-27T01:00:00Z",
+      });
+      render(<PublicWorkEditor />, { wrapper });
+      await user.click(
+        await screen.findByRole("button", { name: /Bản mẫu công khai/ }),
+      );
+      await user.click(screen.getByRole("button", { name: "Xem trước" }));
+      expect(screen.getByText(message)).toBeDefined();
+      const guestLink = screen.queryByRole("link", {
+        name: "Mở trang khách đang thấy",
+      });
+      expect(guestLink?.getAttribute("href") ?? null).toBe(
+        accessible ? "/works/ban-mau" : null,
+      );
+    },
+  );
 
   it("guides a data manager from an empty publication list to historical records", async () => {
     vi.mocked(publicWorkAdminApi.list).mockResolvedValue({

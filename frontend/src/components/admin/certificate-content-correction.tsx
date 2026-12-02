@@ -61,9 +61,20 @@ export function CertificateContentCorrection({
   }
   if (current.isError || !current.data || !content) {
     return (
-      <p className="text-sm text-red-700" role="alert">
-        Không thể tải nội dung bằng để chỉnh sửa.
-      </p>
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+        role="alert"
+      >
+        <p>Không thể tải nội dung bằng để chỉnh sửa.</p>
+        <button
+          className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-100"
+          disabled={current.isFetching}
+          onClick={() => void current.refetch()}
+          type="button"
+        >
+          {current.isFetching ? "Đang tải lại…" : "Thử lại"}
+        </button>
+      </div>
     );
   }
 
@@ -143,9 +154,20 @@ export function CertificateContentCorrection({
           </p>
         ) : null}
         {categories.isError ? (
-          <p className="text-sm text-red-700" role="alert">
-            Không tải được danh mục. Hãy tải lại trang.
-          </p>
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 text-sm text-red-700"
+            role="alert"
+          >
+            <p>Không tải được danh mục.</p>
+            <button
+              className="font-bold underline"
+              disabled={categories.isFetching}
+              onClick={() => void categories.refetch()}
+              type="button"
+            >
+              {categories.isFetching ? "Đang tải lại…" : "Thử lại"}
+            </button>
+          </div>
         ) : null}
         <label className="block text-sm font-bold">
           Mô tả tác phẩm

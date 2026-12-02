@@ -91,6 +91,8 @@ export const STARTER_GUIDES: CmsGuideArticle[] = [
       </ol>
       <h2>Nếu chưa thấy trạng thái mới</h2>
       <p>Tải lại trang và xem lịch sử hồ sơ. Không tạo hồ sơ khác để thay thế hồ sơ đang được xử lý. Khi liên hệ hỗ trợ, cung cấp mã hồ sơ và mô tả bước đang vướng.</p>
+      <h2>Kiểm tra phí hồ sơ</h2>
+      <p>Mở hồ sơ từ danh sách hoặc thông báo, sau đó mở lệnh thanh toán hiện tại. Nếu tiền đã bị trừ nhưng hệ thống chưa xác nhận, hãy kiểm tra lại trạng thái lệnh trước khi đóng thêm phí. Khi liên hệ hỗ trợ, cung cấp mã hồ sơ và mã lệnh thanh toán để đối chiếu.</p>
     `,
   },
   {

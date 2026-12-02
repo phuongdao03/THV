@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { CertificateVersionQueue } from "@/components/admin/certificate-version-queue";
@@ -44,5 +45,28 @@ describe("CertificateVersionQueue", () => {
     expect(
       screen.queryByText(/SUPER_ADMIN|database|schema|endpoint/i),
     ).toBeNull();
+  });
+
+  it("retries loading certificate version requests after a failure", async () => {
+    listMock.mockRejectedValueOnce(new Error("version queue down"));
+    listMock.mockResolvedValueOnce({
+      data: [],
+      meta: { page: 1, pageSize: 50, total: 0 },
+    });
+    const user = userEvent.setup();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <CertificateVersionQueue />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Thử lại" }));
+    expect(
+      await screen.findByText("Không còn yêu cầu cần xử lý"),
+    ).toBeDefined();
   });
 });

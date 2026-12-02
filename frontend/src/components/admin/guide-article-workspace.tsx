@@ -330,12 +330,20 @@ export function GuideArticleWorkspace() {
             </p>
           )}
           {list.isError && (
-            <p
-              className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800"
               role="alert"
             >
-              Không tải được danh sách bài viết.
-            </p>
+              <p>Không tải được danh sách bài viết.</p>
+              <button
+                className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-100"
+                disabled={list.isFetching}
+                onClick={() => void list.refetch()}
+                type="button"
+              >
+                {list.isFetching ? "Đang tải lại…" : "Thử lại"}
+              </button>
+            </div>
           )}
           {!list.isPending && !list.isError && articles.length === 0 && (
             <div className="rounded-2xl border border-dashed border-neutral-300 p-8 text-center">
@@ -699,9 +707,20 @@ function GuideFeedbackInbox({ articleId }: { articleId: string }) {
       </p>
       {feedback.isPending && <p className="mt-4 text-sm">Đang tải phản hồi…</p>}
       {feedback.isError && (
-        <p role="alert" className="mt-4 text-sm text-red-700">
-          Chưa tải được phản hồi.
-        </p>
+        <div
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800"
+          role="alert"
+        >
+          <p>Chưa tải được phản hồi.</p>
+          <button
+            className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-100"
+            disabled={feedback.isFetching}
+            onClick={() => void feedback.refetch()}
+            type="button"
+          >
+            {feedback.isFetching ? "Đang tải lại…" : "Thử lại"}
+          </button>
+        </div>
       )}
       {!feedback.isPending && !feedback.isError && rows.length === 0 && (
         <p className="mt-4 text-sm text-neutral-600">Chưa có phản hồi.</p>

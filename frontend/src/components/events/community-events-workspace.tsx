@@ -110,7 +110,7 @@ export function CommunityEventsWorkspace() {
   );
 
   return (
-    <main className="mx-auto max-w-6xl space-y-7 pb-10">
+    <div className="mx-auto max-w-6xl space-y-7 pb-10">
       <header className="rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5 sm:p-8">
         <p className="text-sm font-semibold uppercase tracking-[0.12em] text-[var(--theme-accent)]">
           Tinh Hoa Việt · Kết nối trực tiếp
@@ -356,6 +356,6 @@ export function CommunityEventsWorkspace() {
           </Button>
         </nav>
       ) : null}
-    </main>
+    </div>
   );
 }

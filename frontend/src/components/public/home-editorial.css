@@ -934,7 +934,7 @@ html[data-theme="dark"] .public-media-dialog {
   }
 
   .public-home.home-editorial .registry-hero__layout {
-    grid-template-areas: "visual" "intro" "actions";
+    grid-template-areas: "intro" "actions";
     row-gap: 1rem;
     padding: 1.25rem 1rem 1.5rem;
   }
@@ -945,8 +945,7 @@ html[data-theme="dark"] .public-media-dialog {
   }
 
   .public-home.home-editorial .registry-visual--heritage {
-    display: grid;
-    grid-area: visual;
+    display: none;
     min-height: 0;
     margin: 0;
     justify-items: start;

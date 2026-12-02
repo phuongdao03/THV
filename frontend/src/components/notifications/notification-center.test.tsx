@@ -108,4 +108,46 @@ describe("NotificationCenter reviewer invitation", () => {
       screen.getByRole("button", { name: /Có phản hồi mới/ }),
     ).toBeDefined();
   });
+
+  it("links to the dossier guide when notifications cannot load", async () => {
+    api.notification.list.mockRejectedValueOnce(new Error("offline"));
+    renderCenter();
+    const link = await screen.findByRole("link", {
+      name: "Hướng dẫn theo dõi hồ sơ",
+    });
+    expect(link.getAttribute("href")).toBe("/help/huong-dan-theo-doi-ho-so");
+  });
+
+  it("returns to an available page when unread notifications shrink", async () => {
+    const user = userEvent.setup();
+    const item = {
+      id: "fee-request",
+      type: "PAYMENT_REQUEST_ISSUED",
+      title: "Yêu cầu thanh toán",
+      body: "Bạn có khoản phí cần xử lý.",
+      data: { paymentOrderId: "order-1" },
+      readAt: null,
+      createdAt: "2026-10-15T00:00:00Z",
+    };
+    api.notification.list.mockImplementation(
+      async (page: number, pageSize: number, unread: boolean) => ({
+        data: page === 1 ? [item] : [],
+        meta: {
+          page,
+          pageSize,
+          total: unread && page === 1 ? pageSize + 1 : 1,
+        },
+      }),
+    );
+    renderCenter();
+    await user.click(await screen.findByRole("button", { name: "Chưa đọc" }));
+    await user.click(await screen.findByRole("button", { name: "Sau" }));
+    expect(
+      await screen.findByText("Trang này không còn thông báo."),
+    ).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "Về trang 1" }));
+    expect(
+      await screen.findByRole("link", { name: /Yêu cầu thanh toán/ }),
+    ).toBeDefined();
+  });
 });

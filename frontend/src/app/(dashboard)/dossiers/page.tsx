@@ -27,8 +27,8 @@ const statusGroups: Array<{
       ["COUNCIL_REVIEW", "Chờ quyết định"],
       ["APPROVED", "Đã duyệt · Chờ quyết định phí"],
       ["PAID", "Đã xác nhận phí"],
-      ["ANCHOR_PENDING", "Đang xác lập"],
-      ["ANCHORED", "Đang chuẩn bị bằng"],
+      ["ANCHOR_PENDING", "Chờ xác nhận ghi nhận blockchain"],
+      ["ANCHORED", "Đã ghi nhận · Chờ phát hành bằng"],
     ],
   },
   {
@@ -54,7 +54,11 @@ export default async function DossiersPage({
   searchParams: Promise<{ page?: string; status?: string }>;
 }) {
   const parameters = await searchParams;
-  const page = Math.max(1, Number(parameters.page) || 1);
+  const requestedPage = Number(parameters.page);
+  const page =
+    Number.isSafeInteger(requestedPage) && requestedPage > 0
+      ? requestedPage
+      : 1;
   const status = statusGroups.some((group) =>
     group.options.some(([value]) => value === parameters.status),
   )

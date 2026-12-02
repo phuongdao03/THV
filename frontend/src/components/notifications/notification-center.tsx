@@ -106,6 +106,7 @@ function NotificationInbox() {
   });
   const total = notifications.data?.meta.total ?? 0;
   const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageUnavailable = !notifications.isPlaceholderData && page > lastPage;
 
   function selectFilter(nextUnreadOnly: boolean) {
     setUnreadOnly(nextUnreadOnly);
@@ -212,19 +213,38 @@ function NotificationInbox() {
             <button onClick={() => notifications.refetch()} type="button">
               Thử lại
             </button>
+            <Link
+              className="inline-flex min-h-11 items-center text-sm font-bold underline"
+              href="/help/huong-dan-theo-doi-ho-so"
+            >
+              Hướng dẫn theo dõi hồ sơ
+            </Link>
           </div>
         ) : null}
         {notifications.data?.data.length === 0 ? (
           <div className="notification-center__state">
             <Bell aria-hidden="true" focusable="false" strokeWidth={1.75} />
-            <h2>
-              {unreadOnly ? "Bạn đã đọc hết thông báo" : "Chưa có thông báo"}
-            </h2>
-            <p>
-              {unreadOnly
-                ? "Các cập nhật mới cần chú ý sẽ xuất hiện tại đây."
-                : "Khi hồ sơ hoặc công việc thay đổi, bạn sẽ nhận được cập nhật tại đây."}
-            </p>
+            {pageUnavailable ? (
+              <>
+                <h2>Trang này không còn thông báo.</h2>
+                <button onClick={() => setPage(lastPage)} type="button">
+                  Về trang {lastPage}
+                </button>
+              </>
+            ) : (
+              <>
+                <h2>
+                  {unreadOnly
+                    ? "Bạn đã đọc hết thông báo"
+                    : "Chưa có thông báo"}
+                </h2>
+                <p>
+                  {unreadOnly
+                    ? "Các cập nhật mới cần chú ý sẽ xuất hiện tại đây."
+                    : "Khi hồ sơ hoặc công việc thay đổi, bạn sẽ nhận được cập nhật tại đây."}
+                </p>
+              </>
+            )}
           </div>
         ) : null}
 
@@ -364,7 +384,7 @@ function NotificationInbox() {
           })}
         </div>
 
-        {total > PAGE_SIZE ? (
+        {total > PAGE_SIZE && !pageUnavailable ? (
           <nav
             aria-label="Phân trang thông báo"
             className="notification-center__pagination"

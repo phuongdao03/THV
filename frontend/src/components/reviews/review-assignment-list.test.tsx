@@ -75,6 +75,7 @@ describe("ReviewAssignmentList", () => {
           dossierCode: "HS-2026-000001",
           dossierTitle: "Hồ sơ thương hiệu CNS",
           versionNo: 1,
+          submittedAt: "2026-08-01T09:00:00Z",
         },
       ],
       meta: { requestId: "test", page: 1, pageSize: 10, total: 1 },
@@ -90,6 +91,7 @@ describe("ReviewAssignmentList", () => {
     );
 
     expect(await screen.findByText("Hồ sơ thương hiệu CNS")).toBeDefined();
+    expect(screen.getByText(/Ngày nộp:/)).toBeDefined();
     expect(screen.getByText("Đang thẩm định")).toBeDefined();
     expect(screen.getByText("Công việc cần xử lý")).toBeDefined();
     expect(screen.getByText("1 hồ sơ được giao")).toBeDefined();

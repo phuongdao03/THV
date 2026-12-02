@@ -32,6 +32,9 @@ from app.modules.community.engagement_schemas import (
     CommunityCommentReplyData,
     CommunityCommentRequest,
     CommunityCommentThreadData,
+    CommunityFeaturedCertificateData,
+    CommunityFeaturedCertificatesData,
+    CommunityFeaturedCertificatesUpdate,
     CommunityFollowStateData,
     CommunityLikeStateData,
     CommunityMemberData,
@@ -39,6 +42,9 @@ from app.modules.community.engagement_schemas import (
     CommunityMemberDirectoryPageData,
     CommunityMemberListItemData,
     CommunityMemberProfileEditRequest,
+    CommunityPortfolioData,
+    CommunityPortfolioUpdate,
+    CommunityPortfolioWorkData,
     CommunityPostFollowStateData,
 )
 from app.modules.community.engagement_service import (
@@ -297,6 +303,11 @@ def _member_data(view: CommunityMemberView) -> CommunityMemberData:
         username=profile.username,
         display_name=identity.display_name,
         avatar_url=identity.avatar_url,
+        cover_url=(
+            f"/api/v1/community/covers/{profile.cover_media_id}"
+            if profile.cover_media_id is not None
+            else None
+        ),
         role_label=identity.role_label,
         is_admin=identity.is_admin,
         membership_tier=cast(
@@ -777,6 +788,180 @@ async def edit_own_member_profile(
     view = await service.update_member_profile(principal, payload)
     return SuccessEnvelope(
         data=_member_data(view),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.get(
+    "/members/me/portfolio",
+    response_model=SuccessEnvelope[CommunityPortfolioData],
+    responses=PRIVATE_RESPONSES,
+)
+async def get_own_portfolio(
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipalDependency,
+    service: CommunityEngagementServiceDependency,
+) -> SuccessEnvelope[CommunityPortfolioData]:
+    response.headers["Cache-Control"] = "no-store"
+    return SuccessEnvelope(
+        data=await service.own_portfolio(principal.user_id),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.put(
+    "/members/me/portfolio",
+    response_model=SuccessEnvelope[CommunityPortfolioData],
+    dependencies=[Depends(enforce_community_content_write_rate_limit)],
+    responses=PRIVATE_RESPONSES,
+)
+async def replace_own_portfolio(
+    payload: CommunityPortfolioUpdate,
+    request: Request,
+    response: Response,
+    principal: CsrfProtectedPrincipalDependency,
+    service: CommunityEngagementServiceDependency,
+) -> SuccessEnvelope[CommunityPortfolioData]:
+    response.headers["Cache-Control"] = "no-store"
+    return SuccessEnvelope(
+        data=await service.replace_portfolio(principal.user_id, payload.work_ids),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.get(
+    "/members/me/portfolio/eligible-works",
+    response_model=PaginatedSuccessEnvelope[list[CommunityPortfolioWorkData]],
+    responses=PRIVATE_RESPONSES,
+)
+async def get_portfolio_eligible_works(
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipalDependency,
+    service: CommunityEngagementServiceDependency,
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=50)] = 20,
+    has_public_certificate: Annotated[
+        bool, Query(alias="hasPublicCertificate")
+    ] = False,
+) -> PaginatedSuccessEnvelope[list[CommunityPortfolioWorkData]]:
+    response.headers["Cache-Control"] = "no-store"
+    works, total = await service.eligible_portfolio_works(
+        principal.user_id,
+        page=page,
+        page_size=page_size,
+        has_public_certificate=has_public_certificate,
+    )
+    return PaginatedSuccessEnvelope(
+        data=works,
+        meta=ListResponseMeta(
+            request_id=request.state.request_id,
+            page=page,
+            page_size=page_size,
+            total=total,
+        ),
+    )
+
+
+@router.get(
+    "/members/{username}/portfolio",
+    response_model=SuccessEnvelope[list[CommunityPortfolioWorkData]],
+)
+async def get_public_portfolio(
+    username: str,
+    request: Request,
+    response: Response,
+    service: CommunityEngagementServiceDependency,
+) -> SuccessEnvelope[list[CommunityPortfolioWorkData]]:
+    response.headers["Cache-Control"] = "no-store"
+    return SuccessEnvelope(
+        data=await service.public_portfolio(username),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.get(
+    "/members/me/featured-certificates",
+    response_model=SuccessEnvelope[CommunityFeaturedCertificatesData],
+    responses=PRIVATE_RESPONSES,
+)
+async def get_own_featured_certificates(
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipalDependency,
+    service: CommunityEngagementServiceDependency,
+) -> SuccessEnvelope[CommunityFeaturedCertificatesData]:
+    response.headers["Cache-Control"] = "no-store"
+    return SuccessEnvelope(
+        data=await service.own_featured_certificates(principal.user_id),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.put(
+    "/members/me/featured-certificates",
+    response_model=SuccessEnvelope[CommunityFeaturedCertificatesData],
+    dependencies=[Depends(enforce_community_content_write_rate_limit)],
+    responses=PRIVATE_RESPONSES,
+)
+async def replace_own_featured_certificates(
+    payload: CommunityFeaturedCertificatesUpdate,
+    request: Request,
+    response: Response,
+    principal: CsrfProtectedPrincipalDependency,
+    service: CommunityEngagementServiceDependency,
+) -> SuccessEnvelope[CommunityFeaturedCertificatesData]:
+    response.headers["Cache-Control"] = "no-store"
+    return SuccessEnvelope(
+        data=await service.replace_featured_certificates(
+            principal.user_id, payload.certificate_ids
+        ),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.get(
+    "/members/me/featured-certificates/eligible",
+    response_model=PaginatedSuccessEnvelope[list[CommunityFeaturedCertificateData]],
+    responses=PRIVATE_RESPONSES,
+)
+async def get_eligible_featured_certificates(
+    request: Request,
+    response: Response,
+    principal: CurrentPrincipalDependency,
+    service: CommunityEngagementServiceDependency,
+    page: Annotated[int, Query(ge=1, le=10_000)] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=50)] = 20,
+) -> PaginatedSuccessEnvelope[list[CommunityFeaturedCertificateData]]:
+    response.headers["Cache-Control"] = "no-store"
+    certificates, total = await service.eligible_featured_certificates(
+        principal.user_id, page=page, page_size=page_size
+    )
+    return PaginatedSuccessEnvelope(
+        data=certificates,
+        meta=ListResponseMeta(
+            request_id=request.state.request_id,
+            page=page,
+            page_size=page_size,
+            total=total,
+        ),
+    )
+
+
+@router.get(
+    "/members/{username}/featured-certificates",
+    response_model=SuccessEnvelope[list[CommunityFeaturedCertificateData]],
+)
+async def get_public_featured_certificates(
+    username: str,
+    request: Request,
+    response: Response,
+    service: CommunityEngagementServiceDependency,
+) -> SuccessEnvelope[list[CommunityFeaturedCertificateData]]:
+    response.headers["Cache-Control"] = "no-store"
+    return SuccessEnvelope(
+        data=await service.public_featured_certificates(username),
         meta=ResponseMeta(request_id=request.state.request_id),
     )
 

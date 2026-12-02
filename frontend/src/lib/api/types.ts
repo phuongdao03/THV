@@ -695,6 +695,7 @@ export interface ProfileAvatarUpdate {
 
 export type MediaPurpose =
   | "AVATAR"
+  | "COMMUNITY_COVER"
   | "COMMUNITY_POST"
   | "DOSSIER_EVIDENCE"
   | "PUBLIC_COVER"
@@ -987,6 +988,14 @@ export interface DossierType {
   currentVersion: DossierTypeVersion;
 }
 
+export interface DossierSummary {
+  total: number;
+  actionNeeded: number;
+  inProgress: number;
+  completed: number;
+  byStatus: Partial<Record<DossierStatus, number>>;
+}
+
 export type DossierPatch = Partial<
   Pick<
     DossierInput,
@@ -997,7 +1006,7 @@ export type DossierPatch = Partial<
     | "summary"
     | "visibility"
   >
->;
+> & { formData?: Record<string, unknown> };
 
 export interface EvidenceInput {
   mediaAssetId: string;
@@ -1106,6 +1115,7 @@ export interface ReviewAssignmentSummary {
   dossierCode: string;
   dossierTitle: string;
   versionNo: number;
+  submittedAt?: string | null;
 }
 
 export interface ReviewEvidenceSnapshot {
@@ -1540,6 +1550,7 @@ export interface CertificateVersion {
   blockchainTransactionId: string | null;
   pdfReady: boolean;
   createdAt: string;
+  qrPayload?: string | null;
   content?: CertificateContent | null;
 }
 

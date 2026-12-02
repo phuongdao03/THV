@@ -252,6 +252,17 @@ def test_public_detail_visibility_slug_history_and_allowlist(tmp_path: Path) -> 
             assert old is not None
             assert old.redirected is True
             assert old.canonical_slug == str(public_id)
+            for status in (
+                PublicationStatus.HIDDEN,
+                PublicationStatus.SUSPENDED,
+                PublicationStatus.ARCHIVED,
+            ):
+                async with session.begin():
+                    restricted = await session.get(PublicWork, public_id)
+                    assert restricted is not None
+                    restricted.publication_status = status
+                assert await service.get("old-public-work") is None
+                assert await service.get(str(public_id)) is None
         await engine.dispose()
 
     asyncio.run(exercise())

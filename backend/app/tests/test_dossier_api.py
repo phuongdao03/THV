@@ -25,6 +25,7 @@ from app.modules.dossiers.types import (
     DossierChanges,
     DossierDetailView,
     DossierPage,
+    DossierSummaryView,
     DossierView,
 )
 
@@ -139,6 +140,23 @@ class StubDossierService:
     ) -> DossierPage:
         self.filters = (status, category_id, page, page_size)
         return DossierPage(items=(self._view(),), total=1)
+
+    async def summarize_dossiers(
+        self,
+        principal: AuthPrincipal,
+    ) -> DossierSummaryView:
+        return DossierSummaryView(
+            total=4,
+            action_needed=2,
+            in_progress=1,
+            completed=1,
+            by_status={
+                "DRAFT": 1,
+                "NEEDS_SUPPLEMENT": 1,
+                "UNDER_REVIEW": 1,
+                "PUBLISHED": 1,
+            },
+        )
 
     async def get_dossier(
         self,
@@ -440,3 +458,49 @@ def test_document_claim_override_api_uses_english_resource_contract() -> None:
         media_asset_id,
         "Ownership evidence was reviewed and approved.",
     )
+
+
+def test_dossier_summary_and_patch_form_data_contract() -> None:
+    principal = _principal()
+    service = StubDossierService(principal)
+
+    summary = asyncio.run(
+        _request("GET", "/api/v1/dossiers/summary", service, principal)
+    )
+    assert summary.status_code == 200
+    assert summary.json()["data"] == {
+        "total": 4,
+        "actionNeeded": 2,
+        "inProgress": 1,
+        "completed": 1,
+        "byStatus": {
+            "DRAFT": 1,
+            "NEEDS_SUPPLEMENT": 1,
+            "UNDER_REVIEW": 1,
+            "PUBLISHED": 1,
+        },
+    }
+
+    patched = asyncio.run(
+        _request(
+            "PATCH",
+            f"/api/v1/dossiers/{service.dossier_id}",
+            service,
+            principal,
+            json={"formData": {"authorName": "Tác giả mới"}},
+        )
+    )
+    assert patched.status_code == 200
+    assert service.updated.form_data == {"authorName": "Tác giả mới"}
+    assert "form_data" in service.updated.provided_fields
+
+    null_form_data = asyncio.run(
+        _request(
+            "PATCH",
+            f"/api/v1/dossiers/{service.dossier_id}",
+            service,
+            principal,
+            json={"formData": None},
+        )
+    )
+    assert null_form_data.status_code == 422

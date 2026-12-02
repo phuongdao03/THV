@@ -93,7 +93,7 @@ export function AdminCertificateManager() {
   const total = query.data?.meta.total ?? 0;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 pb-8">
+    <div className="mx-auto max-w-7xl space-y-6 pb-8">
       <CertificateContentDrafts />
       <CertificateArchiveWorkspace canRestore />
       <header className="flex flex-col gap-5 border-b border-neutral-200 pb-6 sm:flex-row sm:items-end sm:justify-between">
@@ -398,6 +398,6 @@ export function AdminCertificateManager() {
           </button>
         </nav>
       ) : null}
-    </main>
+    </div>
   );
 }

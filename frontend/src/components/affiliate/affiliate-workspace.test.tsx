@@ -90,6 +90,37 @@ describe("AffiliateWorkspace", () => {
     expect(await screen.findByText("49.000 ₫")).toBeTruthy();
   });
 
+  it("filters recent commission records by their server status", async () => {
+    affiliateApi.commissions.mockResolvedValue([
+      {
+        id: "pending",
+        serviceCode: "MEMBERSHIP",
+        commissionLevel: 1,
+        commissionAmountMinor: 5000,
+        status: "PENDING",
+        earnedAt: "2026-11-02T00:00:00Z",
+      },
+      {
+        id: "reversed",
+        serviceCode: "ADVERTISING",
+        commissionLevel: 1,
+        commissionAmountMinor: 3000,
+        status: "REVERSED",
+        earnedAt: "2026-11-03T00:00:00Z",
+      },
+    ]);
+    renderWorkspace();
+    const filter = await screen.findByRole("combobox", {
+      name: "Trạng thái hoa hồng",
+    });
+    fireEvent.change(filter, { target: { value: "REVERSED" } });
+    expect(screen.getByText("Dịch vụ quảng cáo")).toBeDefined();
+    expect(screen.queryByText("Gói thành viên")).toBeNull();
+    expect(
+      screen.getByText("Khoản này đã bị đảo và không còn khả dụng."),
+    ).toBeDefined();
+  });
+
   it("copies the short referral code", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {

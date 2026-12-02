@@ -362,6 +362,47 @@ async def get_community_avatar(
 
 
 @router.get(
+    "/covers/{media_id}",
+    responses={404: {"description": "Community cover was not found."}},
+)
+async def get_community_cover(
+    request: Request,
+    media_id: UUID,
+    service: CommunityMediaDeliveryServiceDependency,
+    width: Annotated[int | None, Query(ge=320, le=1920)] = None,
+) -> Response:
+    incoming_etag = request.headers.get("if-none-match")
+    if incoming_etag and await service.matches_cover_etag(
+        media_id=media_id, width=width, etag=incoming_etag
+    ):
+        return Response(
+            status_code=304,
+            headers={"Cache-Control": "private, no-cache", "ETag": incoming_etag},
+        )
+    image = await service.deliver_cover(media_id)
+    etag = community_image_etag(sha256(image.content).hexdigest(), width)
+    image = await run_in_threadpool(community_image_rendition, image, width)
+    extension = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+    }.get(image.mime_type)
+    if extension is None:
+        raise CommunityNotFoundError()
+    return Response(
+        content=image.content,
+        media_type=image.mime_type,
+        headers={
+            "Cache-Control": "private, no-cache",
+            "ETag": etag,
+            "Content-Disposition": f'inline; filename="community-cover.{extension}"',
+            "Content-Length": str(len(image.content)),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
     "/posts/{slug}/media/{media_id}",
     responses=PRIVATE_RESPONSES,
 )

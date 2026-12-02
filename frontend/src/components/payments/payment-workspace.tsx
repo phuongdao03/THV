@@ -109,12 +109,20 @@ function PaymentWorkspaceContent({ orderId }: { orderId: string }) {
         >
           Thử lại
         </button>
+        <Link
+          className="ml-3 inline-flex min-h-11 items-center text-sm font-bold underline"
+          href="/help/huong-dan-theo-doi-ho-so"
+        >
+          Hướng dẫn kiểm tra phí hồ sơ
+        </Link>
       </div>
     );
   }
 
   const payment = order.data;
   const paid = payment.status === "PAID";
+  const zeroFee = paid && payment.amountMinor === 0;
+  const refunded = payment.status === "REFUNDED";
   const stopped = ["FAILED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(
     payment.status,
   );
@@ -137,11 +145,17 @@ function PaymentWorkspaceContent({ orderId }: { orderId: string }) {
                 {payment.orderCode}
               </p>
               <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
-                {paid
-                  ? "Thanh toán thành công"
-                  : stopped
-                    ? "Lần thanh toán chưa hoàn tất"
-                    : "Xác nhận phí xác lập"}
+                {zeroFee
+                  ? "Đã xác nhận phí 0 ₫"
+                  : paid
+                    ? "Thanh toán thành công"
+                    : refunded
+                      ? "Khoản thanh toán đã được hoàn tiền"
+                      : stopped
+                        ? "Lần thanh toán chưa hoàn tất"
+                        : payment.purpose === "SUBMISSION_FEE"
+                          ? "Xác nhận phí nộp hồ sơ"
+                          : "Xác nhận phí xác lập"}
               </h1>
             </div>
             <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold">
@@ -172,14 +186,20 @@ function PaymentWorkspaceContent({ orderId }: { orderId: string }) {
               payment.status === "PENDING" && <WalletPayment order={payment} />}
             <div>
               <p className="text-sm font-medium text-neutral-500">
-                Số tiền cần thanh toán
+                {zeroFee || stopped
+                  ? "Số tiền của lệnh"
+                  : paid
+                    ? "Số tiền đã thanh toán"
+                    : "Số tiền cần thanh toán"}
               </p>
               <p className="payment-workspace__amount mt-2 text-4xl font-bold tracking-[-0.04em] text-neutral-950">
                 {money(payment)}
               </p>
-              <p className="mt-2 text-sm text-neutral-500">
-                Hết hạn lúc {formatTime(payment.expiresAt)}
-              </p>
+              {!paid && !stopped ? (
+                <p className="mt-2 text-sm text-neutral-500">
+                  Hết hạn lúc {formatTime(payment.expiresAt)}
+                </p>
+              ) : null}
               {payment.description ? (
                 <p className="mt-3 max-w-xl text-sm leading-6 text-neutral-600">
                   {payment.description}
@@ -199,7 +219,9 @@ function PaymentWorkspaceContent({ orderId }: { orderId: string }) {
                 <div>
                   <h2 className="font-bold">Khoản phí đã được xác nhận</h2>
                   <p className="mt-1 text-sm leading-6 text-emerald-800">
-                    Thanh toán được ghi nhận
+                    {zeroFee
+                      ? "Không cần chuyển tiền cho lệnh này. Khoản phí được xác nhận"
+                      : "Thanh toán được ghi nhận"}
                     {payment.paidAt ? ` lúc ${formatTime(payment.paidAt)}` : ""}
                     {payment.purpose === "SUBMISSION_FEE"
                       ? ". Hồ sơ đã được tiếp nhận để kiểm tra và thẩm định. Bạn không cần nộp lại phí khi bổ sung hồ sơ."
@@ -218,16 +240,25 @@ function PaymentWorkspaceContent({ orderId }: { orderId: string }) {
                 />
                 <div>
                   <h2 className="font-bold">
-                    {payment.status === "CANCELLED"
-                      ? "Bạn đã hủy lần thanh toán này"
-                      : payment.status === "EXPIRED"
-                        ? "Lần thanh toán đã hết hạn"
-                        : "Lần thanh toán chưa hoàn tất"}
+                    {refunded
+                      ? "Đã ghi nhận hoàn tiền"
+                      : payment.status === "CANCELLED"
+                        ? "Bạn đã hủy lần thanh toán này"
+                        : payment.status === "EXPIRED"
+                          ? "Lần thanh toán đã hết hạn"
+                          : "Lần thanh toán chưa hoàn tất"}
                   </h2>
                   <p className="mt-1 text-sm leading-6">
-                    Quay lại hồ sơ để bắt đầu lại hoặc liên hệ hỗ trợ nếu tiền
-                    đã được trừ khỏi tài khoản.
+                    {refunded
+                      ? "Quay lại hồ sơ để kiểm tra nghĩa vụ phí hiện tại."
+                      : "Quay lại hồ sơ để kiểm tra khoản phí. Nếu tiền đã bị trừ, hãy kiểm tra lệnh hiện tại trước khi thanh toán lại."}
                   </p>
+                  <Link
+                    className="mt-2 inline-flex min-h-11 items-center text-sm font-bold underline"
+                    href="/help/huong-dan-theo-doi-ho-so"
+                  >
+                    Hướng dẫn kiểm tra phí hồ sơ
+                  </Link>
                 </div>
               </div>
             ) : (

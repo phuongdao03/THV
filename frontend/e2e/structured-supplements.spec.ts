@@ -93,6 +93,25 @@ test("criterion request reaches owner response and staff resolution with history
     .fill("Nguồn hiện có chưa thể đối chiếu đầy đủ chủ thể và niên đại.");
   await panel.getByRole("button", { name: "Lưu yêu cầu bổ sung" }).click();
   await expect(panel.getByText(requirement)).toBeVisible();
+  let applicantDossierStatus = "NEEDS_SUPPLEMENT";
+  await page.route(/\/api\/v1\/notifications(?:\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        ...envelope([
+          {
+            id: "notification-supplement",
+            type: "dossier.supplement_requested",
+            title: "Hồ sơ cần bổ sung tài liệu",
+            body: "Mở hồ sơ để xem yêu cầu.",
+            data: { actionPath: `/dossiers/${dossierId}` },
+            readAt: "2026-10-30T00:00:00Z",
+            createdAt: "2026-10-30T00:00:00Z",
+          },
+        ]),
+        meta: { requestId: "supplement-e2e", page: 1, pageSize: 20, total: 1 },
+      },
+    }),
+  );
   await page.route(`**/api/v1/dossiers/${dossierId}`, (route) =>
     route.fulfill({
       json: envelope({
@@ -107,13 +126,13 @@ test("criterion request reaches owner response and staff resolution with history
         title: "Hồ sơ cần làm rõ nguồn gốc",
         summary: "Tư liệu đang được bổ sung",
         slug: null,
-        status: "NEEDS_SUPPLEMENT",
+        status: applicantDossierStatus,
         visibility: "PRIVATE",
         currentVersionNo: 1,
         submittedAt: "2026-10-30T00:00:00Z",
         createdAt: "2026-10-30T00:00:00Z",
         updatedAt: "2026-10-30T00:00:00Z",
-        canEdit: true,
+        canEdit: applicantDossierStatus === "NEEDS_SUPPLEMENT",
         evidences: [],
         documentRules: [],
         claims: [],
@@ -123,7 +142,17 @@ test("criterion request reaches owner response and staff resolution with history
     }),
   );
   await setRole("applicant");
-  await page.goto(`/dossiers/${dossierId}`);
+  await page.goto("/notifications");
+  await page.getByRole("link", { name: /Hồ sơ cần bổ sung tài liệu/ }).click();
+  const supplementPath = `/dossiers/${dossierId}?section=supplements`;
+  await expect(page).toHaveURL(
+    new RegExp(`${dossierId}\\?section=supplements$`),
+  );
+  const supplementSection = page.getByRole("region", {
+    name: "Yêu cầu bổ sung của hồ sơ",
+    exact: true,
+  });
+  await expect(supplementSection).toBeFocused();
   panel = page.getByRole("region", { name: "Yêu cầu bổ sung có cấu trúc" });
   await expect(panel.getByText(requirement)).toBeVisible();
   const reply =
@@ -155,4 +184,9 @@ test("criterion request reaches owner response and staff resolution with history
     fullPage: true,
     path: info.outputPath("structured-supplements.png"),
   });
+  applicantDossierStatus = "SUBMITTED";
+  await setRole("applicant");
+  await page.goto(supplementPath);
+  await expect(supplementSection).toBeFocused();
+  await expect(supplementSection.getByText(resolution)).toBeVisible();
 });

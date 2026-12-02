@@ -705,5 +705,6 @@ class CertificateVersionService:
             blockchain_transaction_id=version.blockchain_transaction_id,
             pdf_ready=version.pdf_media_id is not None,
             created_at=version.created_at,
+            qr_payload=version.qr_payload,
             content=content_from_metadata(version.metadata_json),
         )

@@ -23,6 +23,7 @@ const backupSchema = z.object({
   }),
 });
 const key = (owner: string) => `thv:dossier-preparation:${owner}`;
+const MAX_BACKUP_LENGTH = 131_072;
 // Survives client-side back/forward when browser storage is unavailable.
 // Owner matching and the existing logout cleanup also apply to this fallback.
 let volatileBackup: {
@@ -49,7 +50,7 @@ export function readPreparationBackup(owner: string) {
       : null;
   try {
     const raw = sessionStorage.getItem(key(owner));
-    if (!raw || raw.length > 131072) return memory;
+    if (!raw || raw.length > MAX_BACKUP_LENGTH) return memory;
     const parsed = backupSchema.safeParse(JSON.parse(raw));
     if (
       !parsed.success ||
@@ -72,7 +73,9 @@ export function writePreparationBackup(
   const backup = { owner, revision, payload, savedAt: Date.now() };
   volatileBackup = structuredClone(backup);
   try {
-    sessionStorage.setItem(key(owner), JSON.stringify(backup));
+    const serialized = JSON.stringify(backup);
+    if (serialized.length > MAX_BACKUP_LENGTH) return false;
+    sessionStorage.setItem(key(owner), serialized);
     return true;
   } catch {
     return false;

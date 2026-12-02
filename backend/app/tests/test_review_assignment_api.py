@@ -15,7 +15,11 @@ from app.modules.auth.session_service import AuthPrincipal
 from app.modules.reviews.dependencies import get_review_service
 from app.modules.reviews.errors import ReviewConflictError
 from app.modules.reviews.models import ReviewAssignmentStatus
-from app.modules.reviews.types import ReviewAssignmentView
+from app.modules.reviews.types import (
+    ReviewAssignmentPage,
+    ReviewAssignmentSummaryView,
+    ReviewAssignmentView,
+)
 
 NOW = datetime(2026, 8, 1, 8, 0, tzinfo=UTC)
 
@@ -26,6 +30,37 @@ class StubReviewService:
         self.reviewer_ids: tuple[UUID, ...] = ()
         self.due_at: datetime | None = None
         self.conflict = False
+
+    async def list_assignments(
+        self,
+        principal: AuthPrincipal,
+        *,
+        status: ReviewAssignmentStatus | None,
+        page: int,
+        page_size: int,
+    ) -> ReviewAssignmentPage:
+        return ReviewAssignmentPage(
+            items=(
+                ReviewAssignmentSummaryView(
+                    assignment=ReviewAssignmentView(
+                        id=uuid4(),
+                        dossier_id=self.dossier_id,
+                        dossier_version_id=uuid4(),
+                        reviewer_user_id=principal.user_id,
+                        assigned_by=uuid4(),
+                        due_at=NOW,
+                        status=ReviewAssignmentStatus.ASSIGNED,
+                        conflict_declared_at=None,
+                        conflict_reason=None,
+                    ),
+                    dossier_code="CNS-2026-0001",
+                    dossier_title="Hồ sơ thẩm định",
+                    version_no=1,
+                    submitted_at=NOW,
+                ),
+            ),
+            total=1,
+        )
 
     async def assign_reviewers(
         self,
@@ -116,6 +151,37 @@ def test_assign_reviewers_api_contract_and_validation() -> None:
     assert service.due_at == NOW
     assert invalid.status_code == 422
     assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_list_review_assignments_exposes_submitted_at() -> None:
+    service = StubReviewService()
+    principal = AuthPrincipal(
+        user_id=uuid4(),
+        session_id=uuid4(),
+        email="reviewer@cnsgroup.vn",
+        roles=("MODERATOR",),
+    )
+    app = create_application(
+        settings=Settings.model_validate({"app_env": "local"}),
+        health_service=HealthService({}),
+    )
+    app.dependency_overrides[get_review_service] = lambda: service
+    app.dependency_overrides[get_current_principal] = lambda: principal
+
+    async def fetch() -> httpx.Response:
+        transport = httpx.ASGITransport(app=app)
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://testserver",
+            ) as client:
+                return await client.get("/api/v1/reviewer/assignments")
+
+    response = asyncio.run(fetch())
+    assert response.status_code == 200
+    assert response.json()["data"][0]["submittedAt"] == NOW.isoformat().replace(
+        "+00:00", "Z"
+    )
 
 
 def test_assign_reviewers_api_preserves_conflict_error() -> None:

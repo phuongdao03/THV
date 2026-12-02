@@ -129,6 +129,16 @@ export const mediaPolicies: Record<MediaPurpose, MediaPolicy> = {
       "image/webp": [".webp"],
     },
   },
+  COMMUNITY_COVER: {
+    accept: "image/jpeg,image/png,image/webp",
+    maxBytes: 5_242_880,
+    maxMegabytes: 5,
+    formats: {
+      "image/jpeg": [".jpg", ".jpeg"],
+      "image/png": [".png"],
+      "image/webp": [".webp"],
+    },
+  },
   CERTIFICATE_ARCHIVE_SCAN: {
     accept: "image/jpeg,image/png,image/webp",
     maxBytes: 5_242_880,

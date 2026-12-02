@@ -36,6 +36,48 @@ it("shows only the subject frozen in certificate metadata", () => {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("prioritizes revocation over the older-version label and shares status", async () => {
+  const share = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { share });
+  render(
+    <DigitalCertificate
+      data={{ ...data, status: "REVOKED", isCurrentVersion: false }}
+    />,
+  );
+
+  expect(screen.getByText("Đã thu hồi", { exact: true })).toBeDefined();
+  expect(screen.queryByText("Phiên bản cũ · đã có bản cập nhật")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Chia sẻ trạng thái thu hồi" }),
+  );
+  await waitFor(() =>
+    expect(share).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Bằng xác lập THV-2026-TEST · Đã thu hồi",
+        url: `${window.location.origin}/verify/THV-2026-TEST`,
+      }),
+    ),
+  );
+});
+
+it("explains that sharing an older version opens the current lookup", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  render(<DigitalCertificate data={{ ...data, isCurrentVersion: false }} />);
+
+  expect(
+    screen.getByText(/Liên kết chia sẻ mở kết quả tra cứu hiện hành/),
+  ).toBeDefined();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Chia sẻ tra cứu hiện hành" }),
+  );
+  await waitFor(() =>
+    expect(writeText).toHaveBeenCalledWith(
+      `${window.location.origin}/verify/THV-2026-TEST`,
+    ),
+  );
+});
+
 it("acknowledges clipboard success with the canonical verification URL", async () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });

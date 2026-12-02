@@ -494,6 +494,7 @@ class ReviewService:
                         fallback=dossier.title,
                     ),
                     version_no=version.version_no,
+                    submitted_at=dossier.submitted_at,
                 )
                 for assignment, dossier, version in rows
             )
@@ -532,6 +533,7 @@ class ReviewService:
                     fallback=dossier.title,
                 ),
                 version_no=version.version_no,
+                submitted_at=dossier.submitted_at,
                 workflow_progress=(
                     await self._workflow_progress(dossier)
                     if can_view_sensitive

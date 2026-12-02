@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 
+const mockApi = `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? "4010"}`;
+const evidenceImage = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXsAAAAASUVORK5CYII=",
+  "base64",
+);
+
 test.beforeEach(async ({ context, request }) => {
-  await request.post(
-    `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? "4010"}/api/e2e/reset-preparation`,
-  );
+  await request.post(`${mockApi}/api/e2e/reset-preparation`);
   await context.addCookies([
     {
       name: "cns_access",
@@ -79,10 +83,7 @@ test("applicant creates, uploads evidence and submits an immutable dossier", asy
   await page.getByLabel("Chọn tài liệu và minh chứng").setInputFiles({
     name: "evidence.png",
     mimeType: "image/png",
-    buffer: Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXsAAAAASUVORK5CYII=",
-      "base64",
-    ),
+    buffer: evidenceImage,
   });
   const signatureRequest = page.waitForRequest(
     (request) =>
@@ -127,4 +128,56 @@ test("applicant creates, uploads evidence and submits an immutable dossier", asy
     path: testInfo.outputPath("dossier-submitted.png"),
   });
   expect(consoleIssues).toEqual([]);
+});
+
+test("applicant adds evidence, resubmits and receives a version confirmation", async ({
+  page,
+  request,
+}) => {
+  const reset = await request.post(`${mockApi}/api/e2e/reset-needs-supplement`);
+  expect(reset.ok()).toBeTruthy();
+  await page.goto(
+    "/dossiers/9155dbf5-bb3e-449d-8bf0-9572cc642cac?section=supplements",
+  );
+
+  await page.getByRole("button", { name: "3. Kiểm tra và gửi" }).click();
+  await expect(
+    page.getByRole("button", { name: "Nộp lại hồ sơ" }),
+  ).toBeDisabled();
+  await page.getByRole("button", { name: /Tài liệu/ }).click();
+  await page.getByText("Đặt tên hiển thị cho tài liệu (tùy chọn)").click();
+  await page.getByLabel("Tên tài liệu").fill("Minh chứng bổ sung");
+  await page.getByLabel("Chọn tài liệu và minh chứng").setInputFiles({
+    name: "supplement.png",
+    mimeType: "image/png",
+    buffer: evidenceImage,
+  });
+  await page
+    .getByRole("button", { name: "Tải lên 1 tệp", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Minh chứng bổ sung" }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "3. Kiểm tra và gửi" }).click();
+  const response = page.waitForResponse(
+    (item) =>
+      item.url().endsWith("/resubmit") && item.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Nộp lại hồ sơ" }).click();
+  expect((await response).ok()).toBeTruthy();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Đã tiếp nhận bản bổ sung · Phiên bản 2" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Tài liệu đã nộp" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Minh chứng bổ sung" }),
+  ).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Tài liệu đã nộp" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Minh chứng bổ sung" }),
+  ).toBeVisible();
 });

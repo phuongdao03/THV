@@ -513,6 +513,10 @@ class PublicWorkRepository:
         offset: int,
         limit: int,
         now: datetime,
+        owner_user_id: UUID | None = None,
+        work_ids: tuple[UUID, ...] | None = None,
+        has_public_certificate: bool = False,
+        certificate_ids: tuple[UUID, ...] | None = None,
     ) -> tuple[tuple[PublicWorkListRow, ...], int]:
         filters = [
             _exclude_test_dossiers(),
@@ -527,6 +531,20 @@ class PublicWorkRepository:
                 Certificate.status != CertificateStatus.REVOKED,
             ),
         ]
+        if owner_user_id is not None:
+            filters.append(PublicWork.owner_user_id == owner_user_id)
+        if work_ids is not None:
+            filters.append(PublicWork.id.in_(work_ids))
+        if has_public_certificate:
+            filters.extend(
+                (
+                    PublicWork.show_certificate.is_(True),
+                    Certificate.id.is_not(None),
+                    Certificate.dossier_id == PublicWork.dossier_id,
+                )
+            )
+        if certificate_ids is not None:
+            filters.append(Certificate.id.in_(certificate_ids))
         if query:
             escaped = (
                 query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -598,16 +616,16 @@ class PublicWorkRepository:
             .outerjoin(Certificate, Certificate.id == PublicWork.certificate_id)
             .where(*filters)
         )
-        work_ids = tuple(row[0].id for row in rows)
+        result_ids = tuple(row[0].id for row in rows)
         tags_by_work: dict[UUID, list[PublicTag]] = {
-            work_id: [] for work_id in work_ids
+            work_id: [] for work_id in result_ids
         }
-        if work_ids:
+        if result_ids:
             tag_rows = await self._session.execute(
                 select(PublicWorkTag.public_work_id, PublicTag)
                 .join(PublicTag, PublicTag.id == PublicWorkTag.tag_id)
                 .where(
-                    PublicWorkTag.public_work_id.in_(work_ids),
+                    PublicWorkTag.public_work_id.in_(result_ids),
                     PublicTag.is_active.is_(True),
                 )
                 .order_by(PublicTag.name, PublicTag.id)

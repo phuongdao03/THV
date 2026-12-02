@@ -49,7 +49,7 @@ export function CommunityAdminWorkspace() {
   if (views.length === 0) return null;
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       <header className="mb-6 border-b border-[var(--theme-border)] pb-5">
         <p className="text-xs font-bold tracking-[0.16em] text-[var(--theme-accent)] uppercase">
           Không gian quản trị
@@ -101,6 +101,6 @@ export function CommunityAdminWorkspace() {
           <CommunityCategoryManagement />
         ) : null}
       </div>
-    </main>
+    </div>
   );
 }

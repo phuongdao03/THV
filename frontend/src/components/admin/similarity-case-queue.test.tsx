@@ -71,4 +71,25 @@ describe("SimilarityCaseQueue", () => {
     await user.click(screen.getByRole("button", { name: "Giao xử lý" }));
     expect(assign).toHaveBeenCalledWith("case-1", "reviewer-1");
   });
+
+  it("retries loading the similarity queue after a read failure", async () => {
+    listAdmin.mockRejectedValueOnce(new Error("queue down"));
+    listAdmin.mockResolvedValueOnce({ data: [], meta: { total: 0 } });
+    const user = userEvent.setup();
+
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <SimilarityCaseQueue />
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Thử lại" }));
+    expect(
+      await screen.findByText("Không có trường hợp chờ phân công"),
+    ).toBeDefined();
+  });
 });

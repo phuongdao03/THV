@@ -1,7 +1,7 @@
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -274,6 +274,33 @@ class DossierRepository:
             )
         return cast(Dossier | None, await self._session.scalar(statement))
 
+    @staticmethod
+    def _accessible_criteria(user_id: UUID) -> tuple[ColumnElement[bool], ...]:
+        organization_access = exists(
+            select(OrganizationMember.organization_id).where(
+                OrganizationMember.organization_id == Dossier.organization_id,
+                OrganizationMember.user_id == user_id,
+                OrganizationMember.status == MembershipStatus.ACTIVE,
+            )
+        )
+        return (
+            Dossier.deleted_at.is_(None),
+            or_(Dossier.owner_user_id == user_id, organization_access),
+        )
+
+    async def summarize_accessible(
+        self,
+        user_id: UUID,
+    ) -> dict[DossierStatus, int]:
+        rows = (
+            await self._session.execute(
+                select(Dossier.status, func.count())
+                .where(*self._accessible_criteria(user_id))
+                .group_by(Dossier.status)
+            )
+        ).all()
+        return {status: int(count) for status, count in rows}
+
     async def list_accessible(
         self,
         user_id: UUID,
@@ -283,17 +310,7 @@ class DossierRepository:
         offset: int,
         limit: int,
     ) -> tuple[tuple[Dossier, ...], int]:
-        organization_access = exists(
-            select(OrganizationMember.organization_id).where(
-                OrganizationMember.organization_id == Dossier.organization_id,
-                OrganizationMember.user_id == user_id,
-                OrganizationMember.status == MembershipStatus.ACTIVE,
-            )
-        )
-        criteria = [
-            Dossier.deleted_at.is_(None),
-            or_(Dossier.owner_user_id == user_id, organization_access),
-        ]
+        criteria = list(self._accessible_criteria(user_id))
         if status is not None:
             criteria.append(Dossier.status == status)
         if category_id is not None:

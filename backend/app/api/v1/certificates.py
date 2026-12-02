@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import quote
 from uuid import UUID
 
@@ -45,11 +45,13 @@ async def list_certificates(
     request: Request,
     principal: CurrentPrincipalDependency,
     service: CertificateServiceDependency,
+    dossier_id: Annotated[UUID | None, Query(alias="dossierId")] = None,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, alias="pageSize", ge=1, le=100),
 ) -> PaginatedSuccessEnvelope[list[CertificateData]]:
     rows, total = await service.list(
         principal,
+        dossier_id=dossier_id,
         page=page,
         page_size=page_size,
     )

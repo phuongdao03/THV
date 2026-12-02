@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardOverview } from "@/components/dashboard/dashboard-overview";
 
-const { listDossiers } = vi.hoisted(() => ({
+const { listDossiers, summarizeDossiers } = vi.hoisted(() => ({
   listDossiers: vi.fn(),
+  summarizeDossiers: vi.fn(),
 }));
 
 vi.mock("@/lib/api/client", () => ({
-  dossierApi: { list: listDossiers },
+  dossierApi: { list: listDossiers, summary: summarizeDossiers },
 }));
 
 vi.mock("@/lib/auth/user-context", () => ({
@@ -35,6 +36,8 @@ function renderDashboard() {
 describe("DashboardOverview", () => {
   beforeEach(() => {
     listDossiers.mockReset();
+    summarizeDossiers.mockReset();
+    summarizeDossiers.mockResolvedValue(null);
   });
 
   it("skips priority queries when a new account has no dossiers", async () => {
@@ -201,5 +204,34 @@ describe("DashboardOverview", () => {
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "Gửi đề cử mới" })).toBeNull();
     expect(document.querySelector('a[href="/dossiers/new"]')).toBeNull();
+  });
+
+  it("displays exact global status counts from dossier summary endpoint", async () => {
+    listDossiers.mockResolvedValue({
+      data: [
+        {
+          id: "recent-1",
+          code: "THV-1",
+          title: "Hồ sơ gần đây",
+          status: "DRAFT",
+          updatedAt: "2026-10-01T00:00:00Z",
+        },
+      ],
+      meta: { page: 1, pageSize: 5, total: 27 },
+    });
+    summarizeDossiers.mockResolvedValue({
+      total: 27,
+      actionNeeded: 4,
+      inProgress: 11,
+      completed: 12,
+      byStatus: { DRAFT: 4 },
+    });
+
+    renderDashboard();
+
+    expect(await screen.findByText("Tổng cộng 27 hồ sơ")).toBeDefined();
+    expect(await screen.findByText("Cần xử lý: 4")).toBeDefined();
+    expect(screen.getByText("Đang xử lý: 11")).toBeDefined();
+    expect(screen.getByText("Hoàn tất: 12")).toBeDefined();
   });
 });

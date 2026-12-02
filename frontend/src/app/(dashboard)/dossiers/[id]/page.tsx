@@ -5,9 +5,15 @@ export default async function DossierDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ created?: string }>;
+  searchParams: Promise<{ created?: string; section?: string }>;
 }) {
   const { id } = await params;
-  const { created } = await searchParams;
-  return <DossierWorkspace dossierId={id} justCreated={created === "1"} />;
+  const { created, section } = await searchParams;
+  return (
+    <DossierWorkspace
+      dossierId={id}
+      justCreated={created === "1"}
+      openSupplements={section === "supplements"}
+    />
+  );
 }

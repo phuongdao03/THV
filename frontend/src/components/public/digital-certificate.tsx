@@ -27,7 +27,9 @@ export function DigitalCertificate({
     ? `/works/${encodeURIComponent(data.publicWorkSlug)}`
     : null;
   const subject = data.recognizedSubject?.trim() || null;
-  const valid = data.status === "VALID" && data.isCurrentVersion !== false;
+  const superseded = data.status === "VALID" && data.isCurrentVersion === false;
+  const revoked = data.status === "REVOKED";
+  const valid = data.status === "VALID" && !superseded;
   const statusLabel = {
     VALID: "Đang có hiệu lực",
     REVOKED: "Đã thu hồi",
@@ -36,6 +38,11 @@ export function DigitalCertificate({
     PENDING: "Đang đối chiếu",
     NOT_FOUND: "Không tìm thấy",
   }[data.status];
+  const shareLabel = superseded
+    ? "Chia sẻ tra cứu hiện hành"
+    : revoked
+      ? "Chia sẻ trạng thái thu hồi"
+      : "Chia sẻ";
 
   async function share() {
     if (sharing || !data.certificateNumber) return;
@@ -46,8 +53,10 @@ export function DigitalCertificate({
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `Bằng xác lập ${certificateNumber}`,
-          text: data.assetTitle ?? "Bằng xác lập Tinh Hoa Việt",
+          title: `Bằng xác lập ${certificateNumber}${data.status === "VALID" ? "" : ` · ${statusLabel}`}`,
+          text: superseded
+            ? "Xem kết quả tra cứu hiện hành của bằng xác lập Tinh Hoa Việt."
+            : (data.assetTitle ?? "Bằng xác lập Tinh Hoa Việt"),
           url,
         });
         setShareFeedback({
@@ -127,7 +136,7 @@ export function DigitalCertificate({
             )}
             {historicalFacts
               ? "Tư liệu lịch sử · Bằng đã cấp"
-              : data.isCurrentVersion === false
+              : superseded
                 ? "Phiên bản cũ · đã có bản cập nhật"
                 : statusLabel}
           </p>
@@ -230,6 +239,12 @@ export function DigitalCertificate({
           </p>
         ) : (
           <footer className="flex flex-wrap justify-end gap-2 border-t border-[#d8c798] pt-6">
+            {superseded ? (
+              <p className="w-full text-sm leading-6 text-[#503d32]">
+                Liên kết chia sẻ mở kết quả tra cứu hiện hành theo số bằng.
+                Trang này đang hiển thị phiên bản cũ.
+              </p>
+            ) : null}
             <div className="grid gap-2 sm:grid-cols-2">
               <button
                 className="inline-flex min-h-11 items-center justify-center gap-2 border border-[#b78e4b] bg-transparent px-4 text-sm font-bold text-[#82141d] transition hover:bg-[#f7ecd0] active:translate-y-px"
@@ -238,7 +253,7 @@ export function DigitalCertificate({
                 type="button"
               >
                 <Share2 className="size-4" />{" "}
-                {sharing ? "Đang mở chia sẻ…" : "Chia sẻ"}
+                {sharing ? "Đang mở chia sẻ…" : shareLabel}
               </button>
               {workPath ? (
                 <a className="digital-certificate__verify" href={workPath}>

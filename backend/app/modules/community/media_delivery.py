@@ -18,6 +18,8 @@ class CommunityImageReader(Protocol):
 
     async def download_community_avatar(self, media_id: UUID) -> MediaContentView: ...
 
+    async def download_community_cover(self, media_id: UUID) -> MediaContentView: ...
+
 
 class CommunityMediaDeliveryService:
     def __init__(
@@ -85,6 +87,30 @@ class CommunityMediaDeliveryService:
             raise CommunityNotFoundError() from None
         async with self._session.begin():
             asset = await self._repository.get_deliverable_community_avatar(media_id)
+            if asset is None:
+                raise CommunityNotFoundError()
+        return image
+
+    async def matches_cover_etag(
+        self, *, media_id: UUID, width: int | None, etag: str
+    ) -> bool:
+        async with self._session.begin():
+            asset = await self._repository.get_deliverable_community_cover(media_id)
+            if asset is None:
+                raise CommunityNotFoundError()
+            return etag == community_image_etag(asset.sha256 or "", width)
+
+    async def deliver_cover(self, media_id: UUID) -> MediaContentView:
+        async with self._session.begin():
+            asset = await self._repository.get_deliverable_community_cover(media_id)
+            if asset is None:
+                raise CommunityNotFoundError()
+        try:
+            image = await self._media_reader.download_community_cover(media_id)
+        except (MediaInvalidStateError, MediaNotFoundError):
+            raise CommunityNotFoundError() from None
+        async with self._session.begin():
+            asset = await self._repository.get_deliverable_community_cover(media_id)
             if asset is None:
                 raise CommunityNotFoundError()
         return image

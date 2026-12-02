@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -25,6 +26,7 @@ from app.modules.auth.dependencies import (
 )
 from app.modules.auth.models import AuthSession, Role, User, UserRole, UserStatus
 from app.modules.auth.session_service import AuthPrincipal
+from app.modules.blockchain.models import Certificate, CertificateStatus
 from app.modules.community.admin_service import CommunityAdminService
 from app.modules.community.errors import CommunityRateLimitedError
 from app.modules.community.models import (
@@ -299,6 +301,7 @@ def _insert_public_work(
     slug: str,
     status: PublicationStatus = PublicationStatus.PUBLISHED,
     visibility: PublicWorkVisibility = PublicWorkVisibility.PUBLIC,
+    owner_user_id: UUID = OWNER_ID,
 ) -> UUID:
     work_id = uuid4()
     category_id = uuid4()
@@ -316,7 +319,7 @@ def _insert_public_work(
                     PublicWork(
                         id=work_id,
                         dossier_id=uuid4(),
-                        owner_user_id=OWNER_ID,
+                        owner_user_id=owner_user_id,
                         category_id=category_id,
                         slug=slug,
                         title=f"Public title: {slug}",
@@ -1706,6 +1709,14 @@ class _CommunityImageReader:
             filename="community-image.png",
         )
 
+    async def download_community_cover(self, media_id: UUID) -> MediaContentView:
+        _ = media_id
+        return MediaContentView(
+            content=b"\x89PNG\r\n\x1a\ncommunity cover",
+            mime_type="image/png",
+            filename="community-cover.png",
+        )
+
 
 def test_community_image_delivery_checks_public_association_and_owner_preview(
     tmp_path: Path,
@@ -1801,6 +1812,115 @@ def test_community_image_delivery_checks_public_association_and_owner_preview(
 
         asyncio.run(detach_image())
         assert test_app.client.get(image_path).status_code == 404
+    finally:
+        test_app.close()
+
+
+def test_profile_cover_requires_owned_inspected_media_and_expires_when_detached(
+    tmp_path: Path,
+) -> None:
+    test_app = CommunityTestApp(tmp_path)
+    test_app.app.dependency_overrides[get_media_service] = lambda: (
+        _CommunityImageReader()
+    )
+    cover_content = b"\x89PNG\r\n\x1a\ncommunity cover"
+
+    async def set_cover_digest(media_id: UUID) -> None:
+        async with test_app.sessions() as session:
+            asset = await session.get(MediaAsset, media_id)
+            assert asset is not None
+            asset.sha256 = sha256(cover_content).hexdigest()
+            await session.commit()
+
+    async def set_cover_status(media_id: UUID, status: MediaStatus) -> None:
+        async with test_app.sessions() as session:
+            asset = await session.get(MediaAsset, media_id)
+            assert asset is not None
+            asset.status = status
+            await session.commit()
+
+    try:
+        unowned = _insert_community_image(
+            test_app, owner_id=OTHER_ID, purpose="COMMUNITY_COVER"
+        )
+        wrong_purpose = _insert_community_image(test_app)
+        uninspected = _insert_community_image(
+            test_app, purpose="COMMUNITY_COVER", inspected=False
+        )
+        quarantined = _insert_community_image(
+            test_app,
+            purpose="COMMUNITY_COVER",
+            status=MediaStatus.QUARANTINED,
+        )
+        for media_id in (unowned, wrong_purpose, uninspected, quarantined):
+            rejected = test_app.client.patch(
+                "/api/v1/community/members/me",
+                json={"coverMediaId": str(media_id)},
+            )
+            assert rejected.status_code == 422
+
+        first = _insert_community_image(test_app, purpose="COMMUNITY_COVER")
+        asyncio.run(set_cover_digest(first))
+        attached = test_app.client.patch(
+            "/api/v1/community/members/me",
+            json={"coverMediaId": str(first)},
+        )
+        assert attached.status_code == 200, attached.text
+        first_url = attached.json()["data"]["coverUrl"]
+        assert first_url == f"/api/v1/community/covers/{first}"
+        first_image = test_app.client.get(first_url + "?width=1440")
+        assert first_image.status_code == 200
+        assert first_image.content == cover_content
+        assert first_image.headers["cache-control"] == "private, no-cache"
+        assert first_image.headers["content-disposition"] == (
+            'inline; filename="community-cover.png"'
+        )
+        assert first_image.headers["x-content-type-options"] == "nosniff"
+        first_etag = first_image.headers["etag"]
+        assert first_etag == f'"{sha256(cover_content).hexdigest()}-1440"'
+        revalidated = test_app.client.get(
+            first_url + "?width=1440", headers={"If-None-Match": first_etag}
+        )
+        assert revalidated.status_code == 304
+
+        second = _insert_community_image(test_app, purpose="COMMUNITY_COVER")
+        asyncio.run(set_cover_digest(second))
+        replaced = test_app.client.patch(
+            "/api/v1/community/members/me",
+            json={"coverMediaId": str(second)},
+        )
+        assert replaced.status_code == 200, replaced.text
+        second_url = replaced.json()["data"]["coverUrl"]
+        assert second_url == f"/api/v1/community/covers/{second}"
+        stale_first = test_app.client.get(
+            first_url + "?width=1440", headers={"If-None-Match": first_etag}
+        )
+        assert stale_first.status_code == 404
+        second_image = test_app.client.get(second_url + "?width=1440")
+        assert second_image.status_code == 200
+        second_etag = second_image.headers["etag"]
+        asyncio.run(set_cover_status(second, MediaStatus.QUARANTINED))
+        quarantined = test_app.client.get(
+            second_url + "?width=1440", headers={"If-None-Match": second_etag}
+        )
+        assert quarantined.status_code == 404
+        asyncio.run(set_cover_status(second, MediaStatus.ACTIVE))
+
+        removed = test_app.client.patch(
+            "/api/v1/community/members/me",
+            json={"coverMediaId": None},
+        )
+        assert removed.status_code == 200, removed.text
+        assert removed.json()["data"]["coverUrl"] is None
+        stale_second = test_app.client.get(
+            second_url + "?width=1440", headers={"If-None-Match": second_etag}
+        )
+        assert stale_second.status_code == 404
+        public_profile = test_app.client.get(
+            "/api/v1/community/members/community-owner"
+        )
+        assert public_profile.status_code == 200, public_profile.text
+        assert public_profile.json()["data"]["coverUrl"] is None
     finally:
         test_app.close()
 
@@ -2350,6 +2470,186 @@ def test_legacy_member_can_claim_a_username_without_replacing_an_account(
         test_app.close()
 
 
+def test_portfolio_certificate_candidates_follow_public_display_rules(
+    tmp_path: Path,
+) -> None:
+    app = CommunityTestApp(tmp_path)
+    try:
+        work_id = _insert_public_work(app, slug="certificate-candidate")
+        _insert_public_work(app, slug="without-certificate")
+        url = (
+            "/api/v1/community/members/me/portfolio/eligible-works"
+            "?hasPublicCertificate=true"
+        )
+        owner_url = "/api/v1/community/members/me/featured-certificates"
+        public_url = "/api/v1/community/members/community-owner/featured-certificates"
+        certificate_id = uuid4()
+
+        async def configure(
+            *,
+            show: bool,
+            status: CertificateStatus,
+            publication_status: PublicationStatus = PublicationStatus.PUBLISHED,
+            visibility: PublicWorkVisibility = PublicWorkVisibility.PUBLIC,
+        ) -> None:
+            async with app.sessions() as session:
+                work = await session.get(PublicWork, work_id)
+                assert work is not None and work.dossier_id is not None
+                certificate = (
+                    await session.get(Certificate, work.certificate_id)
+                    if work.certificate_id is not None
+                    else None
+                )
+                if certificate is None:
+                    certificate = Certificate(
+                        id=certificate_id,
+                        dossier_id=work.dossier_id,
+                        certificate_number="PORTFOLIO-001",
+                        current_version_no=1,
+                        issued_at=NOW,
+                        public_token_hash="a" * 64,
+                        qr_payload="private-test-token",
+                    )
+                    session.add(certificate)
+                    work.certificate_id = certificate.id
+                certificate.status = status
+                work.show_certificate = show
+                work.publication_status = publication_status
+                work.visibility = visibility
+                work.published_at = (
+                    NOW
+                    if publication_status is PublicationStatus.PUBLISHED
+                    else None
+                )
+                await session.commit()
+
+        def candidates() -> list[dict[str, str]]:
+            response = app.client.get(url)
+            assert response.status_code == 200, response.text
+            assert "private-test-token" not in response.text
+            return response.json()["data"]
+
+        assert candidates() == []
+        assert app.client.get(public_url).json()["data"] == []
+        asyncio.run(configure(show=True, status=CertificateStatus.ACTIVE))
+        assert [candidate["id"] for candidate in candidates()] == [str(work_id)]
+        expected = {
+            "id": str(certificate_id),
+            "workSlug": "certificate-candidate",
+            "workTitle": "Public title: certificate-candidate",
+        }
+        eligible = app.client.get(f"{owner_url}/eligible")
+        assert eligible.status_code == 200, eligible.text
+        assert eligible.json()["data"] == [expected]
+        assert app.client.get(public_url).json()["data"] == []
+        selection = {"certificateIds": [str(certificate_id)]}
+        saved = app.client.put(owner_url, json=selection)
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["data"] == {**selection, "certificates": [expected]}
+        public = app.client.get(public_url)
+        assert public.headers["cache-control"] == "no-store"
+        assert public.json()["data"] == [expected]
+        assert "private-test-token" not in public.text
+        assert (
+            app.client.get(
+                "/api/v1/community/members/community-owner/portfolio"
+            ).json()["data"]
+            == []
+        )
+        assert (
+            app.client.put(
+                owner_url, json={"certificateIds": [str(work_id)]}
+            ).status_code
+            == 422
+        )
+        asyncio.run(configure(show=False, status=CertificateStatus.ACTIVE))
+        assert candidates() == []
+        assert app.client.get(public_url).json()["data"] == []
+        asyncio.run(configure(show=True, status=CertificateStatus.REVOKED))
+        assert candidates() == []
+        assert app.client.get(public_url).json()["data"] == []
+        asyncio.run(
+            configure(
+                show=True,
+                status=CertificateStatus.ACTIVE,
+                publication_status=PublicationStatus.HIDDEN,
+            )
+        )
+        assert candidates() == []
+        assert app.client.get(public_url).json()["data"] == []
+        asyncio.run(
+            configure(
+                show=True,
+                status=CertificateStatus.ACTIVE,
+                visibility=PublicWorkVisibility.UNLISTED,
+            )
+        )
+        assert candidates() == []
+        assert app.client.get(public_url).json()["data"] == []
+        assert app.client.get(owner_url).json()["data"] == {
+            **selection,
+            "certificates": [],
+        }
+        assert app.client.put(owner_url, json={"certificateIds": []}).status_code == 200
+    finally:
+        app.close()
+
+
+def test_portfolio_preserves_order_and_filters_withdrawn_works(tmp_path: Path) -> None:
+    app = CommunityTestApp(tmp_path)
+    try:
+        first = _insert_public_work(app, slug="portfolio-first")
+        second = _insert_public_work(app, slug="portfolio-second")
+        private = _insert_public_work(
+            app, slug="portfolio-private", visibility=PublicWorkVisibility.PRIVATE
+        )
+        foreign = _insert_public_work(
+            app, slug="portfolio-foreign", owner_user_id=OTHER_ID
+        )
+        owner_url = "/api/v1/community/members/me/portfolio"
+        public_url = "/api/v1/community/members/community-owner/portfolio"
+        eligible = app.client.get(f"{owner_url}/eligible-works?pageSize=1")
+        assert eligible.status_code == 200, eligible.text
+        assert eligible.json()["meta"]["total"] == 2
+        assert len(eligible.json()["data"]) == 1
+        assert eligible.json()["data"][0]["id"] in {str(first), str(second)}
+        assert app.client.get(public_url).json()["data"] == []
+        saved_ids = [str(second), str(first)]
+        assert app.client.put(owner_url, json={"workIds": saved_ids}).status_code == 200
+        for invalid_ids in (
+            [str(private)],
+            [str(foreign)],
+            [str(first), str(first)],
+            [str(uuid4())],
+            [str(uuid4()) for _ in range(7)],
+        ):
+            assert (
+                app.client.put(owner_url, json={"workIds": invalid_ids}).status_code
+                == 422
+            )
+        result = app.client.get(public_url)
+        assert result.status_code == 200
+        assert [work["id"] for work in result.json()["data"]] == saved_ids
+        assert "Private nomination narrative" not in result.text
+
+        async def withdraw() -> None:
+            async with app.sessions() as session:
+                work = await session.get(PublicWork, second)
+                assert work is not None
+                work.visibility = PublicWorkVisibility.PRIVATE
+                await session.commit()
+
+        asyncio.run(withdraw())
+        assert [work["id"] for work in app.client.get(public_url).json()["data"]] == [
+            str(first)
+        ]
+        assert app.client.get(owner_url).json()["data"]["workIds"] == saved_ids
+        assert app.client.put(owner_url, json={"workIds": []}).status_code == 200
+        assert app.client.get(public_url).json()["data"] == []
+    finally:
+        app.close()
+
+
 def test_member_profile_edit_and_public_follower_lists_are_safe(
     tmp_path: Path,
 ) -> None:
@@ -2391,6 +2691,9 @@ def test_member_profile_edit_and_public_follower_lists_are_safe(
         alias = test_app.client.get("/api/v1/community/members/community-owner")
         assert alias.status_code == 200, alias.text
         assert alias.json()["data"]["username"] == "new_user_1"
+        assert alias.json()["data"]["bio"] == "A public community biography."
+        assert "private-owner@example.test" not in alias.text
+        assert "private-phone" not in alias.text
         cooldown = test_app.client.patch(
             "/api/v1/community/members/me", json={"username": "third_name"}
         )

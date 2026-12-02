@@ -78,3 +78,17 @@ it("persists payment-order selection and shows a localized rejection", async () 
     "Chưa thể kiểm tra hoặc áp dụng ưu đãi.",
   );
 });
+
+it("displays the confirmed applied voucher breakdown, including zero payable", async () => {
+  state.request.mockResolvedValue({
+    originalVnd: 300_000,
+    membershipDiscountVnd: 0,
+    selectedVoucherId: "gift",
+    currentPayableVnd: 0,
+    vouchers: [],
+  });
+  mount(true);
+  expect(await screen.findByText("Phí trước ưu đãi")).toBeDefined();
+  expect(screen.getByText("Giảm từ ưu đãi")).toBeDefined();
+  expect(screen.getByText(/^0\s*₫$/)).toBeDefined();
+});

@@ -558,10 +558,23 @@ export function StaffAccountWorkspace({
           </div>
           {accounts.isPending ? <TableSkeleton /> : null}
           {accounts.isError ? (
-            <p className="p-6 text-sm text-red-700" role="alert">
-              Không thể tải danh sách tài khoản. Vui lòng thử lại hoặc liên hệ
-              người phụ trách.
-            </p>
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-red-700"
+              role="alert"
+            >
+              <p>
+                Không thể tải danh sách tài khoản. Vui lòng thử lại hoặc liên hệ
+                người phụ trách.
+              </p>
+              <button
+                className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-50"
+                disabled={accounts.isFetching}
+                onClick={() => void accounts.refetch()}
+                type="button"
+              >
+                {accounts.isFetching ? "Đang tải lại…" : "Thử lại"}
+              </button>
+            </div>
           ) : null}
           {!accounts.isPending && !accounts.isError && rows.length === 0 ? (
             <div className="px-6 py-14 text-center" role="status">

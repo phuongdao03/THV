@@ -96,6 +96,11 @@ class CommunityProfile(UtcTimestampMixin, Base):
             unique=True,
         ),
         Index(
+            "uq_community_profiles_cover_media_id",
+            "cover_media_id",
+            unique=True,
+        ),
+        Index(
             "uq_community_profiles_username_ci",
             text("lower(username)"),
             unique=True,
@@ -114,12 +119,22 @@ class CommunityProfile(UtcTimestampMixin, Base):
         Uuid,
         ForeignKey("media_assets.id", ondelete="SET NULL"),
     )
+    cover_media_id: Mapped[UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("media_assets.id", ondelete="SET NULL"),
+    )
     bio: Mapped[str | None] = mapped_column(String(500))
     professional_title: Mapped[str | None] = mapped_column(String(120))
     organization: Mapped[str | None] = mapped_column(String(160))
     activity_fields: Mapped[str | None] = mapped_column(String(300))
     professional_links: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list
+    )
+    featured_work_ids: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
+    )
+    featured_certificate_ids: Mapped[list[str]] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'")
     )
 
 

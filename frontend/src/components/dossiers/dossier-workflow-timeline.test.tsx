@@ -27,6 +27,13 @@ describe("DossierWorkflowTimeline", () => {
     render(
       <DossierWorkflowTimeline history={[]} status="CERTIFICATE_ISSUED" />,
     );
+    expect(screen.getByText("Chưa có dữ liệu xác nhận")).toBeDefined();
+    expect(
+      screen
+        .getAllByText("Phát hành bằng xác lập")
+        .find((element) => element.closest("li"))
+        ?.closest("li")?.textContent,
+    ).toContain("Đã hoàn tất");
     expect(
       screen
         .getAllByText("Công bố")
@@ -68,7 +75,7 @@ describe("DossierWorkflowTimeline", () => {
 });
 
 describe("evidence-based dossier progress", () => {
-  it("advances an approved, fee-waived dossier to certification", () => {
+  it("advances an approved, fee-waived dossier to blockchain recording", () => {
     const progress = dossierProgress({
       status: "APPROVED",
       history: [],
@@ -77,9 +84,55 @@ describe("evidence-based dossier progress", () => {
     expect(progress.stages.find((s) => s.key === "decision")?.state).toBe(
       "complete",
     );
-    expect(progress.stages.find((s) => s.key === "certificate")?.state).toBe(
+    expect(progress.stages.find((s) => s.key === "blockchain")?.state).toBe(
       "current",
     );
+  });
+
+  it.each([
+    ["ANCHOR_PENDING", "current", "pending", "Phát hành bằng xác lập"],
+    ["ANCHORED", "complete", "current", "Công bố"],
+    ["CERTIFICATE_ISSUED", "unverified", "complete", "Công bố"],
+  ] as const)(
+    "displays distinct recording and issuance milestones for %s",
+    (status, blockchain, certificate, next) => {
+      const progress = dossierProgress({ status, history: [] });
+      expect(progress.stages.find((s) => s.key === "blockchain")?.state).toBe(
+        blockchain,
+      );
+      expect(progress.stages.find((s) => s.key === "certificate")?.state).toBe(
+        certificate,
+      );
+      expect(progress.next).toBe(next);
+    },
+  );
+
+  it("preserves separate confirmation and issuance dates after publication", () => {
+    const confirmedAt = "2026-11-01T00:00:00Z";
+    const issuedAt = "2026-11-02T00:00:00Z";
+    const progress = dossierProgress({
+      status: "PUBLISHED",
+      history: [
+        {
+          fromStatus: "ANCHOR_PENDING",
+          toStatus: "ANCHORED",
+          createdAt: confirmedAt,
+          note: null,
+        },
+        {
+          fromStatus: "ANCHORED",
+          toStatus: "CERTIFICATE_ISSUED",
+          createdAt: issuedAt,
+          note: null,
+        },
+      ],
+    });
+    expect(
+      progress.stages.find((s) => s.key === "blockchain")?.completedAt,
+    ).toBe(confirmedAt);
+    expect(
+      progress.stages.find((s) => s.key === "certificate")?.completedAt,
+    ).toBe(issuedAt);
   });
   it("does not invent completed steps when history is absent", () => {
     const result = dossierProgress({

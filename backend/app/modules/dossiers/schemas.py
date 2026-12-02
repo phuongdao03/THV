@@ -90,6 +90,7 @@ class PatchDossierRequest(DossierSchema):
     ] = None
     summary: Annotated[str | None, Field(max_length=10_000)] = None
     visibility: DossierVisibility | None = None
+    form_data: dict[str, Any] | None = None
 
     @field_validator("title", mode="before")
     @classmethod
@@ -100,7 +101,7 @@ class PatchDossierRequest(DossierSchema):
     def validate_patch(self) -> "PatchDossierRequest":
         if not self.model_fields_set:
             raise ValueError("At least one dossier field is required.")
-        for field_name in ("category_id", "title", "visibility"):
+        for field_name in ("category_id", "title", "visibility", "form_data"):
             if (
                 field_name in self.model_fields_set
                 and getattr(self, field_name) is None
@@ -150,6 +151,14 @@ class DossierData(DossierSchema):
     is_test: bool = False
     claims: tuple[DossierClaimData, ...] = ()
     claims_revision: int = 0
+
+
+class DossierSummaryData(DossierSchema):
+    total: int
+    action_needed: int
+    in_progress: int
+    completed: int
+    by_status: dict[str, int]
 
 
 class DossierWorkflowHistoryData(DossierSchema):

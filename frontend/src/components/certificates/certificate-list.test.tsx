@@ -1,81 +1,77 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
-import { CertificateList } from "@/components/certificates/certificate-list";
+import { CertificateList } from "./certificate-list";
 
-const listMock = vi.hoisted(() => vi.fn());
+const list = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/client", () => ({ certificateApi: { list } }));
 
-vi.mock("@/lib/api/client", () => ({
-  certificateApi: { list: listMock },
-}));
+function renderPage(page: number) {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CertificateList page={page} />
+    </QueryClientProvider>,
+  );
+}
 
-describe("CertificateList", () => {
-  it("shows issued certificate and opens its proof detail", async () => {
-    listMock.mockResolvedValue({
-      success: true,
-      data: [
-        {
-          id: "7eaec2d2-c99a-42c9-8f1e-71462ba01ea0",
-          certificateNumber: "THV-2026-7EAEC2D2C99A",
-          dossierId: "dossier-id",
-          dossierCode: "DOS-1",
-          assetTitle: "Video chào mừng Tinh Hoa Việt",
-          categoryName: "Thương hiệu",
-          currentVersionNo: 1,
-          status: "ACTIVE",
-          issuedAt: "2026-07-31T00:00:00Z",
-          expiresAt: null,
-          pdfReady: true,
-          network: "local",
-          contractAddress: "0x12",
-          transactionHash: "0x34",
-          blockchainStatus: "CONFIRMED",
-          confirmations: 1,
-        },
-      ],
-      meta: { requestId: "test", page: 1, pageSize: 12, total: 1 },
-    });
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <CertificateList page={1} />
-      </QueryClientProvider>,
-    );
-
-    expect(
-      await screen.findByText("Video chào mừng Tinh Hoa Việt"),
-    ).toBeDefined();
-    expect(screen.queryByText("Ngày cấp")).toBeNull();
-    expect(screen.getByText("Có hiệu lực")).toBeDefined();
-    expect(screen.queryByText("ACTIVE")).toBeNull();
-    expect(
-      screen
-        .getByRole("link", { name: /Xem và tải bằng/ })
-        .getAttribute("href"),
-    ).toBe("/certificates/7eaec2d2-c99a-42c9-8f1e-71462ba01ea0");
+it("shows the dossier code and opens the next page", async () => {
+  list.mockResolvedValue({
+    data: [
+      {
+        id: "certificate-1",
+        status: "ACTIVE",
+        certificateNumber: "THV-0001",
+        dossierCode: "THV-2026-CASE00001",
+        assetTitle: "Tác phẩm đã xác lập",
+        categoryName: "Văn hóa",
+        currentVersionNo: 1,
+      },
+    ],
+    meta: { total: 13 },
   });
+  renderPage(1);
 
-  it("uses plain language when no certificate is available", async () => {
-    listMock.mockResolvedValue({
-      success: true,
-      data: [],
-      meta: { requestId: "test", page: 1, pageSize: 12, total: 0 },
-    });
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={client}>
-        <CertificateList page={1} />
-      </QueryClientProvider>,
-    );
+  expect(await screen.findByText("THV-2026-CASE00001")).toBeDefined();
+  expect(
+    screen.getByRole("link", { name: "Trang sau" }).getAttribute("href"),
+  ).toBe("?page=2");
+  expect(screen.queryByRole("link", { name: "Trang trước" })).toBeNull();
+});
 
-    expect(
-      await screen.findByText("Chưa có bằng xác lập được phát hành"),
-    ).toBeDefined();
-    expect(screen.queryByText(/blockchain|database|backend|API/i)).toBeNull();
+it("recovers a saved URL after the last available page changes", async () => {
+  list.mockResolvedValue({ data: [], meta: { total: 13 } });
+  renderPage(3);
+
+  const link = await screen.findByRole("link", { name: "Đến trang 2" });
+  expect(link.getAttribute("href")).toBe("?page=2");
+});
+
+it("filters certificates by dossierId and allows clearing the filter", async () => {
+  list.mockResolvedValue({
+    data: [],
+    meta: { total: 0 },
   });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CertificateList
+        dossierId="9155dbf5-bb3e-449d-8bf0-9572cc642cac"
+        page={1}
+      />
+    </QueryClientProvider>,
+  );
+
+  expect(
+    await screen.findByText("Chưa có bằng xác lập cho hồ sơ này"),
+  ).toBeDefined();
+  expect(list).toHaveBeenCalledWith(
+    1,
+    12,
+    "9155dbf5-bb3e-449d-8bf0-9572cc642cac",
+  );
+  expect(
+    screen
+      .getByRole("link", { name: "Xem tất cả bằng xác lập" })
+      .getAttribute("href"),
+  ).toBe("/certificates");
 });

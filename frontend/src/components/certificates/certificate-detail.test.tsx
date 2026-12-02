@@ -50,7 +50,7 @@ describe("CertificateDetail", () => {
           category: "Tài sản trí tuệ số",
         },
       },
-      qrPayload: "/verify/THV-2026-0001",
+      qrPayload: "https://decu.tinhhoaviet.org.vn/verify/opaque-version-two",
     });
     versionsMock.mockResolvedValue([
       {
@@ -63,6 +63,7 @@ describe("CertificateDetail", () => {
         changeReason: "Cập nhật thông tin chủ thể theo hồ sơ đã duyệt.",
         requestedAt: "2026-08-11T09:00:00Z",
         createdAt: "2026-08-11T09:00:00Z",
+        qrPayload: "https://decu.tinhhoaviet.org.vn/verify/opaque-version-two",
       },
       {
         id: "version-1",
@@ -74,6 +75,7 @@ describe("CertificateDetail", () => {
         changeReason: null,
         requestedAt: null,
         createdAt: "2026-08-01T09:00:00Z",
+        qrPayload: "https://decu.tinhhoaviet.org.vn/verify/opaque-version-one",
       },
     ]);
     dossierVersionsMock.mockResolvedValue([
@@ -103,6 +105,23 @@ describe("CertificateDetail", () => {
     expect(screen.getByLabelText("Bằng xác lập PDF")).toBeDefined();
     expect(screen.getByText("THV-2026-0001.pdf")).toBeDefined();
     expect(screen.getByAltText("Mã QR kiểm tra bằng xác lập")).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Mở trang tra cứu" })
+        .getAttribute("href"),
+    ).toBe("/verify/opaque-version-two");
+    expect(
+      screen
+        .getByRole("link", { name: "Trang tra cứu phiên bản 2" })
+        .getAttribute("href"),
+    ).toBe("/verify/opaque-version-two");
+    expect(screen.getByText("Khớp mã QR hiện tại")).toBeDefined();
+    expect(
+      screen
+        .getByRole("link", { name: "Trang tra cứu phiên bản 1" })
+        .getAttribute("href"),
+    ).toBe("/verify/opaque-version-one");
+    expect(screen.getByText("Liên kết riêng của phiên bản")).toBeDefined();
     expect(screen.queryByText(/blockchain|Polygon/i)).toBeNull();
     expect(screen.queryByTitle("Bằng xác lập THV-2026-0001")).toBeNull();
     expect(screen.queryByText(/Có thể cuộn và phóng to/)).toBeNull();

@@ -1670,6 +1670,43 @@ const server = createServer(async (request, response) => {
   }
   if (
     request.method === "GET" &&
+    path === `/api/v1/public/works/${publicWork.slug}`
+  ) {
+    if (
+      publicWork.publicationStatus !== "PUBLISHED" ||
+      !["PUBLIC", "UNLISTED"].includes(publicWork.visibility)
+    ) {
+      send(
+        response,
+        404,
+        JSON.stringify({ detail: "Public work was not found." }),
+      );
+      return;
+    }
+    send(
+      response,
+      200,
+      envelope({
+        ...catalogDetail,
+        id: publicWork.id,
+        slug: publicWork.slug,
+        canonicalSlug: publicWork.slug,
+        title: publicWork.title,
+        shortDescription: publicWork.shortDescription,
+        fullDescription: publicWork.fullDescription,
+        authorDisplayName: publicWork.authorDisplayName,
+        categoryName: publicWork.categoryName,
+        publishedAt: publicWork.publishedAt,
+        visibility: publicWork.visibility,
+        certificate: null,
+        proof: null,
+        tags: [],
+      }),
+    );
+    return;
+  }
+  if (
+    request.method === "GET" &&
     path === "/api/v1/public/works/video-chao-mung-tinh-hoa-viet"
   ) {
     send(response, 200, envelope(catalogDetail), {
@@ -3359,7 +3396,7 @@ const server = createServer(async (request, response) => {
     request.headers.cookie?.includes("cns_access=e2e-access") &&
     dossier
   ) {
-    send(response, 200, envelope({ ...dossier, evidences }));
+    send(response, 200, envelope({ documentRules: [], ...dossier, evidences }));
     return;
   }
   if (
@@ -3406,26 +3443,41 @@ const server = createServer(async (request, response) => {
   }
   if (
     request.method === "POST" &&
-    path === `/api/v1/dossiers/${dossierId}/submit` &&
+    (path === `/api/v1/dossiers/${dossierId}/submit` ||
+      path === `/api/v1/dossiers/${dossierId}/resubmit`) &&
     request.headers.cookie?.includes("cns_access=e2e-access") &&
     request.headers["x-csrf-token"] === "e2e-csrf" &&
-    request.headers["x-fee-policy-version"] === "1" &&
     request.headers["idempotency-key"] &&
     dossier
   ) {
+    const resubmitting = path.endsWith("/resubmit");
+    if (
+      resubmitting
+        ? dossier.status !== "NEEDS_SUPPLEMENT" || !evidences.length
+        : request.headers["x-fee-policy-version"] !== "1"
+    ) {
+      send(
+        response,
+        409,
+        error(409, "DOSSIER_CONFLICT", "Submission is unavailable.").body,
+      );
+      return;
+    }
     const version = {
       id: "0bb644bb-b373-42e4-ae68-d2b2af28678e",
       dossierId,
-      versionNo: 1,
+      versionNo: resubmitting ? dossier.currentVersionNo + 1 : 1,
       snapshotJson: { schemaVersion: 1 },
       canonicalHash: "b".repeat(64),
       submittedBy: user.id,
-      submittedAt: "2026-07-31T08:02:00Z",
+      submittedAt: resubmitting
+        ? "2026-08-02T08:02:00Z"
+        : "2026-07-31T08:02:00Z",
     };
     dossier = {
       ...dossier,
       status: "SUBMITTED",
-      currentVersionNo: 1,
+      currentVersionNo: version.versionNo,
       submittedAt: version.submittedAt,
       canEdit: false,
     };
@@ -3433,15 +3485,16 @@ const server = createServer(async (request, response) => {
       ...item,
       dossierVersionId: version.id,
     }));
-    versions = [version];
+    versions = [...versions, version];
     timeline = [
+      ...timeline,
       {
         id: "8db15a26-acbf-41f6-adc7-2d9fdd305551",
         dossierId,
-        fromStatus: "DRAFT",
+        fromStatus: resubmitting ? "NEEDS_SUPPLEMENT" : "DRAFT",
         toStatus: "SUBMITTED",
         actorUserId: user.id,
-        reasonCode: "APPLICANT_SUBMIT",
+        reasonCode: resubmitting ? "APPLICANT_RESUBMIT" : "APPLICANT_SUBMIT",
         note: null,
         createdAt: version.submittedAt,
       },
@@ -3971,6 +4024,22 @@ const server = createServer(async (request, response) => {
     send(response, 200, envelope(publicWork));
     return;
   }
+  if (request.method === "POST" && csrfProtected) {
+    const restriction = {
+      [`/api/v1/admin/public-works/${publicWorkId}/hide`]: "HIDDEN",
+      [`/api/v1/admin/public-works/${publicWorkId}/suspend`]: "SUSPENDED",
+      [`/api/v1/admin/public-works/${publicWorkId}/archive`]: "ARCHIVED",
+    }[path];
+    if (restriction) {
+      publicWork = {
+        ...publicWork,
+        publicationStatus: restriction,
+        version: publicWork.version + 1,
+      };
+      send(response, 200, envelope(publicWork));
+      return;
+    }
+  }
   if (
     request.method === "POST" &&
     path === "/api/v1/admin/cms/posts" &&
@@ -4174,6 +4243,124 @@ const server = createServer(async (request, response) => {
       ],
     });
     return;
+  }
+
+  if (request.method === "GET" && authenticated) {
+    const demoBank = {
+      bankBin: "DEMO001",
+      bankName: "Ngân hàng mẫu (dữ liệu minh họa)",
+    };
+    const demoBankAccount = {
+      id: "demo-bank-account-01",
+      ...demoBank,
+      accountNumberMasked: "•••• 6789",
+      accountName: "NGUYEN VAN A",
+      verificationStatus: "VERIFIED",
+      isDefault: true,
+      isActive: true,
+    };
+    const demoData = {
+      "/api/v1/wallet": {
+        balanceMinor: 1_250_000,
+        currency: "VND",
+        provider: "mock",
+        transactions: [
+          {
+            id: "demo-wallet-transaction-01",
+            walletDelta: 1_000_000,
+            balanceAfter: 1_250_000,
+            kind: "TOPUP",
+            description: "Nạp ví minh họa",
+            createdAt: "2026-11-27T08:15:00Z",
+          },
+          {
+            id: "demo-wallet-transaction-02",
+            walletDelta: -250_000,
+            balanceAfter: 250_000,
+            kind: "PAYMENT",
+            description: "Thanh toán dịch vụ minh họa",
+            createdAt: "2026-11-25T13:45:00Z",
+          },
+        ],
+        topups: [
+          {
+            id: "demo-topup-01",
+            orderCode: "NAP-DEMO-001",
+            amountMinor: 1_000_000,
+            status: "PAID",
+            checkoutUrl: null,
+            qrPayload: null,
+            bankBin: null,
+            bankAccountNumber: null,
+            bankAccountName: null,
+            transferDescription: null,
+            createdAt: "2026-11-27T08:10:00Z",
+            expiresAt: "2026-11-27T08:20:00Z",
+            paidAt: "2026-11-27T08:15:00Z",
+          },
+        ],
+      },
+      "/api/v1/affiliate/me": {
+        referralCode: "THV-DEMO-2026",
+        referralUrl: "https://example.invalid/ref/THV-DEMO-2026",
+        status: "ACTIVE",
+        clickCount: 24,
+        attributedUserCount: 6,
+        createdAt: "2026-10-01T00:00:00Z",
+        pendingCommissionMinor: 150_000,
+        onHoldCommissionMinor: 50_000,
+        availableBalanceMinor: 850_000,
+        reservedBalanceMinor: 0,
+        lifetimeEarnedMinor: 1_200_000,
+        totalWithdrawnMinor: 300_000,
+        totalReversedMinor: 0,
+      },
+      "/api/v1/wallet/banks": [demoBank],
+      "/api/v1/wallet/bank-accounts": [
+        {
+          id: "demo-bank-account-01",
+          ...demoBank,
+          accountNumberMasked: "•••• 6789",
+          accountName: "NGUYEN VAN A",
+          verificationStatus: "VERIFIED",
+          isDefault: true,
+          isActive: true,
+        },
+      ],
+      "/api/v1/wallet/withdrawal-settings": {
+        enabled: true,
+        minimumAmountMinor: 50_000,
+        maximumAmountMinor: 5_000_000,
+        dailyLimitMinor: 10_000_000,
+        dailyCountLimit: 3,
+        feeMode: "FIXED",
+        feeValue: 5_000,
+        manualApprovalRequired: true,
+        twoPersonThresholdMinor: 5_000_000,
+        payoutLiveEnabled: false,
+      },
+      "/api/v1/wallet/withdrawals": [
+        {
+          id: "demo-withdrawal-01",
+          providerReference: "RUT-DEMO-2026-001",
+          bankNameSnapshot: demoBank.bankName,
+          accountNumberMasked: "•••• 6789",
+          amountMinor: 500_000,
+          feeMinor: 5_000,
+          netAmountMinor: 495_000,
+          status: "PENDING_REVIEW",
+          createdAt: "2026-11-28T09:30:00Z",
+          approvedAt: null,
+          rejectedAt: null,
+          succeededAt: null,
+          rejectionReason: null,
+        },
+      ],
+    };
+    if (Object.hasOwn(demoData, path)) {
+      send(response, 200, envelope(demoData[path]));
+      return;
+    }
   }
 
   const failure = error(401, "UNAUTHENTICATED", "Authentication is required.");

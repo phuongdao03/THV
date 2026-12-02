@@ -40,6 +40,11 @@ class CommunityMediaRetentionService:
                         )
                     ),
                     ~exists(
+                        select(CommunityProfile.cover_media_id).where(
+                            CommunityProfile.cover_media_id == MediaAsset.id
+                        )
+                    ),
+                    ~exists(
                         select(UserProfile.avatar_media_id).where(
                             UserProfile.avatar_media_id == MediaAsset.id
                         )

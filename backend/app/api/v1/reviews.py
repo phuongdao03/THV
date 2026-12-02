@@ -71,6 +71,7 @@ def _assignment_summary_data(
         dossier_code=view.dossier_code,
         dossier_title=view.dossier_title,
         version_no=view.version_no,
+        submitted_at=view.submitted_at,
     )
 
 
@@ -92,6 +93,7 @@ def _assignment_detail_data(
         dossier_code=view.dossier_code,
         dossier_title=view.dossier_title,
         version_no=view.version_no,
+        submitted_at=view.submitted_at,
         canonical_hash=view.canonical_hash,
         readiness=(
             ReviewReadinessData.model_validate(view.readiness)

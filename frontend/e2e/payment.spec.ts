@@ -115,6 +115,8 @@ test("admin charges a funded wallet and applicant sees fee confirmation", async 
     applicantPage.getByText("Khoản phí đã được xác nhận"),
   ).toBeVisible();
   await expect(applicantPage.getByText(/1\.500\.000\s*₫/)).toBeVisible();
+  await expect(applicantPage.getByText("Số tiền đã thanh toán")).toBeVisible();
+  await expect(applicantPage.getByText(/Hết hạn lúc/)).toHaveCount(0);
   await expect(applicantPage.locator(".payment-workspace")).not.toContainText(
     /PayOS|QR/i,
   );

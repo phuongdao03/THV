@@ -39,10 +39,10 @@ describe("DossierList", () => {
           title: "Bộ nhận diện CNS",
           slug: null,
           summary: "Hồ sơ quyền sở hữu.",
-          status: "DRAFT",
+          status: "NEEDS_SUPPLEMENT",
           visibility: "PRIVATE",
           currentVersionNo: 0,
-          submittedAt: null,
+          submittedAt: "2026-07-30T08:00:00Z",
           createdAt: "2026-07-31T08:00:00Z",
           updatedAt: "2026-07-31T08:00:00Z",
           canEdit: true,
@@ -56,15 +56,14 @@ describe("DossierList", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <DossierList page={1} pageSize={10} status="DRAFT" />
+        <DossierList page={1} pageSize={10} status="NEEDS_SUPPLEMENT" />
       </QueryClientProvider>,
     );
 
     expect(await screen.findByText("Bộ nhận diện CNS")).toBeDefined();
-    expect(screen.getByText("Bản nháp")).toBeDefined();
-    expect(
-      screen.getByText("Việc tiếp theo: Hoàn thiện thông tin và tài liệu"),
-    ).toBeDefined();
+    expect(screen.getByText("Đã gửi 30/07/2026")).toBeDefined();
+    expect(screen.getByText("Cần bổ sung")).toBeDefined();
+    expect(screen.getByText("Việc tiếp theo: Cần bổ sung hồ sơ")).toBeDefined();
     expect(
       screen
         .getByRole("link", { name: "Tiếp tục hoàn thiện" })
@@ -73,7 +72,7 @@ describe("DossierList", () => {
     expect(listMock).toHaveBeenCalledWith({
       page: 1,
       pageSize: 10,
-      status: "DRAFT",
+      status: "NEEDS_SUPPLEMENT",
     });
   });
 
@@ -96,5 +95,20 @@ describe("DossierList", () => {
         .getByRole("link", { name: "Xem tất cả hồ sơ" })
         .getAttribute("href"),
     ).toBe("/dossiers");
+  });
+
+  it("recovers an out-of-range page without losing the status filter", async () => {
+    listMock.mockResolvedValue({
+      data: [],
+      meta: { page: 4, pageSize: 10, total: 11 },
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DossierList page={4} pageSize={10} status="NEEDS_SUPPLEMENT" />
+      </QueryClientProvider>,
+    );
+
+    const link = await screen.findByRole("link", { name: "Đến trang 2" });
+    expect(link.getAttribute("href")).toBe("?status=NEEDS_SUPPLEMENT&page=2");
   });
 });

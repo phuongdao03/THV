@@ -437,6 +437,53 @@ def test_community_post_image_upload_persists_purpose_and_bounds_intent() -> Non
     asyncio.run(exercise())
 
 
+def test_community_cover_upload_is_private_and_bounds_image_intent() -> None:
+    async def exercise() -> None:
+        service, gateway, session_factory, engine, users = await _build_service()
+        owner = _principal(users["owner"])
+        issued = await service.create_upload_signature(
+            owner,
+            UploadIntent(
+                purpose=MediaPurpose.COMMUNITY_COVER,
+                filename="profile-cover.webp",
+                mime_type="image/webp",
+                size=5_242_880,
+            ),
+        )
+        assert "/community-cover/" in issued.public_id
+        assert issued.parameters["allowed_formats"] == "webp"
+        assert issued.parameters["type"] == "authenticated"
+        async with session_factory() as session:
+            asset = await session.get(MediaAsset, issued.media_id)
+            assert asset is not None
+            assert asset.purpose == MediaPurpose.COMMUNITY_COVER.value
+            assert asset.confidentiality is MediaConfidentiality.PRIVATE
+            assert asset.status is MediaStatus.PENDING
+
+        for intent in (
+            UploadIntent(
+                purpose=MediaPurpose.COMMUNITY_COVER,
+                filename="profile-cover.gif",
+                mime_type="image/gif",
+                size=2_048,
+            ),
+            UploadIntent(
+                purpose=MediaPurpose.COMMUNITY_COVER,
+                filename="profile-cover.png",
+                mime_type="image/png",
+                size=5_242_881,
+            ),
+        ):
+            with pytest.raises(MediaValidationError):
+                await service.create_upload_signature(owner, intent)
+
+        assert len(gateway.inspection_jobs) == 0
+        await service.close()
+        await engine.dispose()
+
+    asyncio.run(exercise())
+
+
 def test_upload_session_reuses_asset_and_recovers_provider_upload() -> None:
     async def exercise() -> None:
         service, gateway, session_factory, engine, users = await _build_service()

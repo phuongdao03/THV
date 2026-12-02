@@ -38,7 +38,11 @@ function renderWorkspace(initialDossierId?: string) {
     },
   ]);
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <PaymentRequestWorkspace initialDossierId={initialDossierId} />
     </QueryClientProvider>,
   );
@@ -124,6 +128,20 @@ describe("PaymentRequestWorkspace", () => {
       ).disabled,
     ).toBe(true);
     expect(issueMock).not.toHaveBeenCalled();
+  });
+
+  it("offers an in-place retry when approved dossier candidates fail to load", async () => {
+    candidateListMock.mockRejectedValueOnce(new Error("Temporary outage"));
+    renderWorkspace();
+
+    expect(await screen.findByRole("alert")).toBeDefined();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tải lại danh sách hồ sơ" }),
+    );
+
+    expect(
+      await screen.findByRole("option", { name: /CNS-2026-C53E911EDDDA/ }),
+    ).toBeDefined();
   });
 
   it("sends the operator-entered amount instead of a fixed frontend price", async () => {

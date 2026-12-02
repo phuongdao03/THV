@@ -70,6 +70,7 @@ from app.modules.dossiers.types import (
     DossierDetailView,
     DossierPage,
     DossierStatusHistoryView,
+    DossierSummaryView,
     DossierTypeVersionView,
     DossierTypeView,
     DossierVersionView,
@@ -522,6 +523,45 @@ class DossierService:
                 created_at=adjudication.created_at,
             )
 
+    async def summarize_dossiers(
+        self,
+        principal: AuthPrincipal,
+    ) -> DossierSummaryView:
+        action_needed_statuses = (
+            DossierStatus.DRAFT,
+            DossierStatus.NEEDS_SUPPLEMENT,
+            DossierStatus.PAYMENT_PENDING,
+        )
+        in_progress_statuses = (
+            DossierStatus.SUBMITTED,
+            DossierStatus.PRECHECK,
+            DossierStatus.UNDER_REVIEW,
+            DossierStatus.COUNCIL_REVIEW,
+            DossierStatus.APPROVED,
+            DossierStatus.PAID,
+            DossierStatus.ANCHOR_PENDING,
+            DossierStatus.ANCHORED,
+        )
+        completed_statuses = (
+            DossierStatus.CERTIFICATE_ISSUED,
+            DossierStatus.PUBLISHED,
+            DossierStatus.REJECTED,
+            DossierStatus.REVOKED,
+            DossierStatus.CANCELLED,
+        )
+        async with self._session.begin():
+            counts = await self._repository.summarize_accessible(principal.user_id)
+        by_status = {status.value: counts.get(status, 0) for status in DossierStatus}
+        return DossierSummaryView(
+            total=sum(counts.values()),
+            action_needed=sum(
+                counts.get(status, 0) for status in action_needed_statuses
+            ),
+            in_progress=sum(counts.get(status, 0) for status in in_progress_statuses),
+            completed=sum(counts.get(status, 0) for status in completed_statuses),
+            by_status=by_status,
+        )
+
     async def list_dossiers(
         self,
         principal: AuthPrincipal,
@@ -739,6 +779,29 @@ class DossierService:
                 if changes.visibility is None:
                     raise DossierValidationError("Visibility is required.")
                 dossier.visibility = changes.visibility
+            if "form_data" in changes.provided_fields:
+                if changes.form_data is None:
+                    raise DossierValidationError("Form data cannot be null.")
+                if dossier.dossier_type_version_id is None:
+                    if changes.form_data:
+                        raise DossierValidationError(
+                            "Form data requires a selected dossier type."
+                        )
+                    dossier.form_data_json = {}
+                else:
+                    type_version = await self._repository.get_dossier_type_version(
+                        dossier.dossier_type_version_id
+                    )
+                    if type_version is None:
+                        raise DossierValidationError(
+                            "Selected dossier type is unavailable."
+                        )
+                    try:
+                        dossier.form_data_json = validate_and_normalize_form_data(
+                            type_version.schema_json, changes.form_data
+                        )
+                    except DynamicSchemaError as exc:
+                        raise DossierValidationError(str(exc)) from exc
             await self._session.flush()
             await self._session.refresh(dossier, attribute_names=["updated_at"])
             view = self._view(dossier, can_edit=True)

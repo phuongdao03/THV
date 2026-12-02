@@ -2,6 +2,7 @@ import type { DossierListFilters } from "@/lib/api/types";
 
 export const dossierKeys = {
   all: ["dossiers"] as const,
+  summary: () => [...dossierKeys.all, "summary"] as const,
   lists: () => [...dossierKeys.all, "list"] as const,
   types: () => [...dossierKeys.all, "types"] as const,
   list: (filters: DossierListFilters) =>

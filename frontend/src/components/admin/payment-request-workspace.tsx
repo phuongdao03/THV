@@ -171,12 +171,20 @@ export function PaymentRequestWorkspace({
             </select>
           </label>
           {candidates.isError ? (
-            <p
-              className="payment-feedback-error rounded-xl border p-4 text-sm"
+            <div
+              className="payment-feedback-error flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
               role="alert"
             >
-              Chưa tải được danh sách hồ sơ đã phê duyệt. Vui lòng thử lại.
-            </p>
+              <p>Chưa tải được danh sách hồ sơ đã phê duyệt.</p>
+              <Button
+                className="min-h-10"
+                onClick={() => void candidates.refetch()}
+                type="button"
+                variant="outline"
+              >
+                Tải lại danh sách hồ sơ
+              </Button>
+            </div>
           ) : null}
           {candidates.data?.length === 0 ? (
             <p className="rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] p-4 text-sm text-[var(--theme-muted)]">

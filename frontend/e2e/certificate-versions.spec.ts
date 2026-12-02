@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+const certificateId = "7eaec2d2-c99a-42c9-8f1e-71462ba01ea0";
+
 test.beforeEach(async ({ context, request }) => {
   const reset = await request.post(
     `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? "4010"}/api/e2e/reset-certificate-versions`,
@@ -34,7 +36,7 @@ test.beforeEach(async ({ context, request }) => {
 });
 
 test("applicant sees a task-focused certificate history", async ({ page }) => {
-  await page.goto("/certificates/7eaec2d2-c99a-42c9-8f1e-71462ba01ea0");
+  await page.goto(`/certificates/${certificateId}`);
 
   await expect(
     page.getByRole("heading", {
@@ -96,4 +98,51 @@ test("applicant sees a task-focused certificate history", async ({ page }) => {
   await expect(
     page.getByText("Mã toàn vẹn", { exact: true }),
   ).not.toBeVisible();
+});
+
+test("applicant finds a later certificate by dossier code and opens its PDF and verification", async ({
+  page,
+}) => {
+  await page.route(/\/api\/v1\/certificates\?/, async (route) => {
+    const response = await route.fetch();
+    const original = await response.json();
+    const currentPage = new URL(route.request().url()).searchParams.get("page");
+    const data =
+      currentPage === "1"
+        ? [
+            {
+              ...original.data[0],
+              id: "first-certificate",
+              dossierCode: "THV-2026-FIRST",
+            },
+          ]
+        : original.data;
+    await route.fulfill({
+      response,
+      json: { ...original, data, meta: { ...original.meta, total: 13 } },
+    });
+  });
+  await page.goto("/certificates");
+  await page.getByRole("link", { name: "Trang sau" }).click();
+  await expect(page).toHaveURL(/\/certificates\?page=2$/);
+  const card = page
+    .getByRole("article")
+    .filter({ hasText: "THV-2026-DEMO0001" });
+  await card.getByRole("link", { name: "Xem và tải bằng" }).click();
+  await expect(page).toHaveURL(new RegExp(`/certificates/${certificateId}$`));
+
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải bằng xác lập PDF" }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.pdf$/);
+  await expect(page.getByAltText("Mã QR kiểm tra bằng xác lập")).toBeVisible();
+  await page.getByRole("link", { name: "Mở trang tra cứu" }).click();
+  await expect(page).toHaveURL(/\/verify\/demo-token$/);
+  await expect(
+    page.getByText("THV-2026-7EAEC2D2C99A", { exact: true }).first(),
+  ).toBeVisible();
+  const result = page
+    .getByText("Kết quả kiểm tra", { exact: true })
+    .locator("xpath=ancestor::section[1]");
+  const version = result.locator("dt").filter({ hasText: /^Phiên bản$/ });
+  await expect(version.locator("..").locator("dd")).toHaveText("1");
 });

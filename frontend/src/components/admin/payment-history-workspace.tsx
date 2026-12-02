@@ -367,6 +367,7 @@ export function PaymentHistoryWorkspace() {
                     detail={detail.data}
                     isError={detail.isError}
                     isPending={detail.isPending}
+                    onRetry={() => void detail.refetch()}
                   />
                 ) : null}
               </li>
@@ -437,12 +438,14 @@ function HistoryDetail({
   detail,
   isError,
   isPending,
+  onRetry,
 }: {
   detail:
     | Awaited<ReturnType<typeof paymentApi.getAdminHistoryDetail>>
     | undefined;
   isError: boolean;
   isPending: boolean;
+  onRetry: () => void;
 }) {
   if (isPending)
     return (
@@ -452,9 +455,22 @@ function HistoryDetail({
     );
   if (isError || !detail)
     return (
-      <p className="mt-4 text-sm text-red-700" role="alert">
-        Không tải được chi tiết giao dịch.
-      </p>
+      <div
+        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-300 p-4"
+        role="alert"
+      >
+        <p className="text-sm text-red-700">
+          Không tải được chi tiết giao dịch.
+        </p>
+        <Button
+          className="min-h-10"
+          onClick={onRetry}
+          type="button"
+          variant="outline"
+        >
+          Tải lại chi tiết
+        </Button>
+      </div>
     );
 
   return (

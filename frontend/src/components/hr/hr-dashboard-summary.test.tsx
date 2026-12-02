@@ -39,6 +39,18 @@ describe("HrDashboardSummary", () => {
     summary.mockReset().mockResolvedValue(payload);
   });
 
+  it("describes the loading state as an aggregate summary", () => {
+    summary.mockImplementationOnce(() => new Promise(() => {}));
+    render(<HrDashboardSummary />, { wrapper: Wrapper });
+
+    expect(
+      screen.getByRole("status", {
+        name: "Đang tải tổng quan yêu cầu nhân sự",
+      }),
+    ).toBeDefined();
+    expect(screen.getByText("Đang tải tổng quan yêu cầu nhân sự.")).toBeDefined();
+  });
+
   it("links aggregate queues without personal HR information", async () => {
     render(<HrDashboardSummary />, { wrapper: Wrapper });
 
@@ -84,6 +96,11 @@ describe("HrDashboardSummary", () => {
       .mockResolvedValueOnce(payload);
     render(<HrDashboardSummary />, { wrapper: Wrapper });
 
+    expect(
+      await screen.findByRole("heading", {
+        name: "Chưa tải được tổng quan yêu cầu nhân sự",
+      }),
+    ).toBeDefined();
     await user.click(await screen.findByRole("button", { name: "Thử lại" }));
     expect(
       await screen.findByRole("link", { name: /nhân viên đang hoạt động/i }),

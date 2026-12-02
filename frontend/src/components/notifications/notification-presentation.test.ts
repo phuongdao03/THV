@@ -18,6 +18,16 @@ const base: NotificationItem = {
 };
 
 describe("notification presentation", () => {
+  it("opens the supplement section from a saved dossier notification", () => {
+    expect(
+      presentNotification({
+        ...base,
+        type: "dossier.supplement_requested",
+        data: { actionPath: "/dossiers/dossier-1?source=notice" },
+      }).actionPath,
+    ).toBe("/dossiers/dossier-1?source=notice&section=supplements");
+  });
+
   it("identifies new vouchers and approaching expiry", () => {
     expect(
       presentNotification({ ...base, type: "voucher.issued" }),
@@ -186,6 +196,29 @@ describe("notification presentation", () => {
       groupLabel: "Bằng xác lập",
       tone: "action",
     });
+  });
+
+  it.each(["paymentOrderId", "payment_order_id"])(
+    "recovers an older fee request with %s",
+    (key) => {
+      expect(
+        presentNotification({
+          ...base,
+          type: "PAYMENT_REQUEST_ISSUED",
+          data: { [key]: "order-1" },
+        }).actionPath,
+      ).toBe("/payments/order-1");
+    },
+  );
+
+  it("uses the supplied workflow destination for a confirmed payment", () => {
+    expect(
+      presentNotification({
+        ...base,
+        type: "PAYMENT_CONFIRMED",
+        data: { paymentOrderId: "order-1", actionPath: "/dossiers/dossier-1" },
+      }).actionPath,
+    ).toBe("/dossiers/dossier-1");
   });
 
   it("formats recent times for quick scanning", () => {

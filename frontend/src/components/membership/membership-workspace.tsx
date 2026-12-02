@@ -173,6 +173,8 @@ export function MembershipWorkspace({
     );
   const current = membership.data;
   const hasMembershipLibrary = current.tier !== "MEMBER";
+  const hasBenefitRequests =
+    current.tier === "COMPANION" || current.tier === "PRESTIGE";
   const name = profile.data?.displayName?.trim() || "Thành viên Tinh Hoa Việt";
   return (
     <div className="mx-auto max-w-5xl space-y-8 pb-8 sm:space-y-10">
@@ -194,19 +196,43 @@ export function MembershipWorkspace({
           name={name}
           avatarUrl={profile.data?.avatarUrl}
         />
-        <div className="space-y-4">
-          <h2 className="text-xl font-bold">Chào {name}</h2>
-          <p className="leading-7 text-[var(--theme-muted)]">
-            Hạng hội viên hiện tại: {membershipTiers[current.tier].name}. Xem
-            thời hạn, quyền lợi và các lựa chọn quản lý bên dưới.
-          </p>
-          <a
-            className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-700"
-            href="#community-chat"
+        <div className="space-y-3">
+          <section
+            aria-labelledby="current-membership-benefits"
+            className="space-y-2"
           >
-            <MessageCircle aria-hidden="true" className="size-5" /> Vào phòng
-            trò chuyện <ArrowRight aria-hidden="true" className="size-4" />
-          </a>
+            <h2 id="current-membership-benefits" className="text-xl font-bold">
+              Quyền lợi hạng {membershipTiers[current.tier].name}
+            </h2>
+            <a
+              className="inline-flex min-h-11 items-center gap-2 font-semibold text-primary-700"
+              href="#community-chat"
+            >
+              <MessageCircle aria-hidden="true" className="size-5" /> Vào phòng
+              trò chuyện <ArrowRight aria-hidden="true" className="size-4" />
+            </a>
+            {hasMembershipLibrary ? (
+              <div>
+                <Link
+                  className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold underline"
+                  href="/help"
+                >
+                  <BookOpenText aria-hidden="true" className="size-4" /> Mở thư
+                  viện hội viên
+                </Link>
+              </div>
+            ) : null}
+            {hasBenefitRequests ? (
+              <div>
+                <a
+                  className="inline-flex min-h-11 items-center text-sm font-semibold underline"
+                  href="#membership-benefits"
+                >
+                  Gửi yêu cầu quyền lợi
+                </a>
+              </div>
+            ) : null}
+          </section>
           <div>
             <Link
               href="/wallet?returnTo=%2Fmembership"
@@ -217,29 +243,6 @@ export function MembershipWorkspace({
           </div>
         </div>
       </div>
-      {hasMembershipLibrary ? (
-        <section className="flex flex-col gap-4 rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold">
-              <BookOpenText
-                aria-hidden="true"
-                className="size-5 text-emerald-700"
-              />
-              Thư viện nội dung hội viên
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-[var(--theme-muted)]">
-              Mở các bài viết và tài liệu được cấp quyền theo hạng hội viên của
-              bạn.
-            </p>
-          </div>
-          <Link
-            className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[var(--theme-border)] px-4 text-sm font-semibold sm:w-auto"
-            href="/help"
-          >
-            Mở thư viện
-          </Link>
-        </section>
-      ) : null}
       <CommunityChat key={initialChatRoom} initialRoom={initialChatRoom} />
       <MembershipBenefitCenter tier={current.tier} />
       <section aria-labelledby="tiers-heading">

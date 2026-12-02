@@ -122,6 +122,38 @@ describe("membership purchase", () => {
     ["membership manager", ["MODERATOR"], ["memberships.manage"]],
   ];
 
+  it.each([
+    ["MEMBER", "Đồng", false, false],
+    ["SILVER", "Bạc", true, false],
+    ["COMPANION", "Vàng", true, true],
+  ] as const)(
+    "shows shortcuts for the current %s tier",
+    async (tier, label, library, requests) => {
+      api.overview.mockResolvedValue({
+        tier,
+        memberNumber: "THV-MEMBER",
+        status: tier === "MEMBER" ? "FREE" : "ACTIVE",
+        expiresAt: tier === "MEMBER" ? null : "2027-01-01T00:00:00Z",
+        purchases: [],
+        plans: [],
+      });
+      mount();
+      expect(
+        await screen.findByRole("region", { name: `Quyền lợi hạng ${label}` }),
+      ).toBeDefined();
+      expect(
+        screen
+          .queryByRole("link", { name: "Mở thư viện hội viên" })
+          ?.getAttribute("href") ?? null,
+      ).toBe(library ? "/help" : null);
+      expect(
+        screen
+          .queryByRole("link", { name: "Gửi yêu cầu quyền lợi" })
+          ?.getAttribute("href") ?? null,
+      ).toBe(requests ? "#membership-benefits" : null);
+    },
+  );
+
   it.each(administratorCases)(
     "hides personal membership actions from %s and keeps room access",
     async (_label, roles, permissions) => {

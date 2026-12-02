@@ -79,9 +79,20 @@ export function CertificateContentDrafts({
           <LoaderCircle className="size-4 animate-spin" /> Đang tải bản nháp…
         </p>
       ) : drafts.isError ? (
-        <p className="mt-5 text-sm text-red-700" role="alert">
-          Không tải được bản nháp. Vui lòng thử lại.
-        </p>
+        <div
+          className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+          role="alert"
+        >
+          <p>Không tải được bản nháp. Vui lòng thử lại.</p>
+          <button
+            className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-100"
+            disabled={drafts.isFetching}
+            onClick={() => void drafts.refetch()}
+            type="button"
+          >
+            {drafts.isFetching ? "Đang tải lại…" : "Thử lại"}
+          </button>
+        </div>
       ) : drafts.data?.length === 0 ? (
         <p className="mt-5 text-sm">Chưa có bằng xác lập cần duyệt nội dung.</p>
       ) : (
@@ -176,9 +187,20 @@ export function CertificateContentDrafts({
                   </p>
                 ) : null}
                 {categories.isError ? (
-                  <p className="text-sm text-red-700" role="alert">
-                    Không tải được danh mục. Hãy tải lại trang.
-                  </p>
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 text-sm text-red-700"
+                    role="alert"
+                  >
+                    <p>Không tải được danh mục.</p>
+                    <button
+                      className="font-bold underline"
+                      disabled={categories.isFetching}
+                      onClick={() => void categories.refetch()}
+                      type="button"
+                    >
+                      {categories.isFetching ? "Đang tải lại…" : "Thử lại"}
+                    </button>
+                  </div>
                 ) : null}
                 <label className="block text-sm font-bold">
                   Mô tả tác phẩm

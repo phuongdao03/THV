@@ -12,7 +12,11 @@ import { ApiError } from "@/lib/api/client";
 import type { DossierPreparationPayload } from "@/lib/api/types";
 import { useDossierPreparation } from "./use-dossier-preparation";
 import { broadcastAuthSessionChange } from "@/lib/auth/session-sync";
-import { clearPreparationBackup } from "./preparation-recovery-storage";
+import {
+  clearPreparationBackup,
+  readPreparationBackup,
+  writePreparationBackup,
+} from "./preparation-recovery-storage";
 
 const api = vi.hoisted(() => ({
   getPreparation: vi.fn(),
@@ -82,6 +86,22 @@ beforeEach(() => {
   });
 });
 afterEach(() => vi.restoreAllMocks());
+
+it("reports a backup too large for reload recovery and preserves it in memory", () => {
+  const original = payload("Phiên bản đã sao lưu");
+  const oversized = {
+    ...original,
+    formData: { narrative: "x".repeat(131072) },
+  };
+  expect(writePreparationBackup("owner-1", 0, original)).toBe(true);
+  const stored = sessionStorage.getItem("thv:dossier-preparation:owner-1");
+
+  expect(writePreparationBackup("owner-1", 0, oversized)).toBe(false);
+  expect(sessionStorage.getItem("thv:dossier-preparation:owner-1")).toBe(
+    stored,
+  );
+  expect(readPreparationBackup("owner-1")?.payload).toEqual(oversized);
+});
 
 it("does not expose another account's preparation returned by a changed session", async () => {
   api.getPreparation.mockResolvedValue({

@@ -77,7 +77,7 @@ export function SearchAnalyticsDashboard() {
     : [];
 
   return (
-    <main className="mx-auto max-w-7xl space-y-8">
+    <div className="mx-auto max-w-7xl space-y-8">
       <header className="overflow-hidden rounded-[2rem] bg-ink-950 p-7 text-white shadow-2xl shadow-slate-950/10 sm:p-10">
         <div className="flex flex-wrap items-start justify-between gap-6">
           <div className="max-w-3xl">
@@ -148,9 +148,20 @@ export function SearchAnalyticsDashboard() {
         <p role="status">Đang tổng hợp dữ liệu tìm kiếm...</p>
       ) : null}
       {analytics.error ? (
-        <p className="text-error" role="alert">
-          Không thể tải phân tích tìm kiếm.
-        </p>
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+          role="alert"
+        >
+          <p>Không thể tải phân tích tìm kiếm.</p>
+          <button
+            className="min-h-11 rounded-xl border border-red-300 bg-white px-4 font-bold text-red-800 hover:bg-red-100"
+            disabled={analytics.isFetching}
+            onClick={() => void analytics.refetch()}
+            type="button"
+          >
+            {analytics.isFetching ? "Đang tải lại…" : "Thử lại"}
+          </button>
+        </div>
       ) : null}
       {analytics.data ? (
         <>
@@ -214,6 +225,6 @@ export function SearchAnalyticsDashboard() {
           </section>
         </>
       ) : null}
-    </main>
+    </div>
   );
 }

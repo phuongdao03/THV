@@ -5,6 +5,7 @@ import { Check, Copy, UsersRound } from "lucide-react";
 import { useState } from "react";
 
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
+import { SelectControl } from "@/components/ui/form-controls";
 import {
   affiliateServiceLabel,
   commissionStatusLabel,
@@ -15,12 +16,17 @@ import { useAuthUser } from "@/lib/auth/user-context";
 import { formatVnd } from "@/lib/wallet/summary";
 
 const commissionCards = [
-  ["onHoldCommissionMinor", "Đang tạm giữ"],
   ["reservedBalanceMinor", "Đang xử lý yêu cầu rút"],
   ["lifetimeEarnedMinor", "Tổng hoa hồng ghi nhận"],
   ["totalWithdrawnMinor", "Đã rút"],
   ["totalReversedMinor", "Đã thu hồi"],
 ] as const;
+
+const commissionStatusNotes: Record<string, string> = {
+  PENDING: "Khoản này đang chờ đối soát và phê duyệt.",
+  ON_HOLD: "Khoản này đang trong thời gian tạm giữ.",
+  REVERSED: "Khoản này đã bị đảo và không còn khả dụng.",
+};
 
 function referralLink(value: string, referralCode: string) {
   try {
@@ -85,6 +91,7 @@ function ReferralRow({ item }: { item: AffiliateReferral }) {
 }
 
 function CommissionRow({ item }: { item: AffiliateCommission }) {
+  const note = commissionStatusNotes[item.status];
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div>
@@ -93,8 +100,13 @@ function CommissionRow({ item }: { item: AffiliateCommission }) {
         </p>
         <p className="text-xs text-[var(--theme-muted)]">
           Cấp {item.commissionLevel} ·{" "}
-          {new Date(item.earnedAt).toLocaleDateString("vi-VN")}
+          <time dateTime={item.earnedAt}>
+            {new Date(item.earnedAt).toLocaleDateString("vi-VN")}
+          </time>
         </p>
+        {note ? (
+          <p className="mt-1 text-sm text-[var(--theme-muted)]">{note}</p>
+        ) : null}
       </div>
       <div className="text-right">
         <p className="font-bold">{formatVnd(item.commissionAmountMinor)}</p>
@@ -110,6 +122,7 @@ export function AffiliateWorkspace() {
   const user = useAuthUser();
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [copyError, setCopyError] = useState(false);
+  const [commissionFilter, setCommissionFilter] = useState("");
   const isEligible =
     Boolean(user?.roles.includes("USER")) &&
     !user?.roles.some((role) => ["MODERATOR", "SUPER_ADMIN"].includes(role));
@@ -129,10 +142,20 @@ export function AffiliateWorkspace() {
     queryFn: affiliateApi.commissions,
     enabled: Boolean(user?.id) && isEligible,
   });
+  const recentCommissions = commissions.data ?? [];
+  const commissionStatuses = [
+    ...new Set(recentCommissions.map((item) => item.status)),
+  ];
+  if (commissionFilter && !commissionStatuses.includes(commissionFilter)) {
+    commissionStatuses.push(commissionFilter);
+  }
+  const visibleCommissions = commissionFilter
+    ? recentCommissions.filter((item) => item.status === commissionFilter)
+    : recentCommissions;
 
   if (!isEligible) {
     return (
-      <main className="workspace-screen mx-auto max-w-5xl space-y-5 pb-12">
+      <div className="workspace-screen mx-auto max-w-5xl space-y-5 pb-12">
         <WorkspacePageHeader
           description="Theo dõi liên kết giới thiệu và hoa hồng của bạn."
           icon={UsersRound}
@@ -145,7 +168,7 @@ export function AffiliateWorkspace() {
         >
           Chương trình tiếp thị liên kết dành cho tài khoản người dùng.
         </p>
-      </main>
+      </div>
     );
   }
 
@@ -154,7 +177,7 @@ export function AffiliateWorkspace() {
     ? referralLink(data.referralUrl, data.referralCode)
     : "";
   return (
-    <main className="workspace-screen mx-auto max-w-5xl space-y-7 pb-12">
+    <div className="workspace-screen mx-auto max-w-5xl space-y-7 pb-12">
       <WorkspacePageHeader
         description="Chia sẻ liên kết giới thiệu để theo dõi lượt đăng ký và hoa hồng."
         icon={UsersRound}
@@ -301,7 +324,7 @@ export function AffiliateWorkspace() {
 
           <section
             aria-label="Tổng quan giới thiệu và hoa hồng"
-            className="grid gap-3 sm:grid-cols-3"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
           >
             <MetricCard
               label="Người đăng ký qua bạn"
@@ -314,6 +337,10 @@ export function AffiliateWorkspace() {
             <MetricCard
               label="Hoa hồng chờ xác nhận"
               value={formatVnd(data.pendingCommissionMinor)}
+            />
+            <MetricCard
+              label="Hoa hồng đang tạm giữ"
+              value={formatVnd(data.onHoldCommissionMinor)}
             />
           </section>
 
@@ -420,18 +447,42 @@ export function AffiliateWorkspace() {
               Tải lại
             </button>
           </div>
-        ) : commissions.data?.length ? (
-          <ul className="mt-2 divide-y divide-[var(--theme-border)]">
-            {commissions.data.map((item) => (
-              <CommissionRow item={item} key={item.id} />
-            ))}
-          </ul>
+        ) : recentCommissions.length || commissionFilter ? (
+          <>
+            <label className="grid max-w-xs gap-2 text-sm font-semibold">
+              Trạng thái hoa hồng
+              <SelectControl
+                className="min-h-11 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-3"
+                onChange={(event) => setCommissionFilter(event.target.value)}
+                value={commissionFilter}
+              >
+                <option value="">Tất cả trạng thái</option>
+                {commissionStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {commissionStatusLabel(status)}
+                  </option>
+                ))}
+              </SelectControl>
+            </label>
+            <p className="text-xs text-[var(--theme-muted)]">
+              Bộ lọc áp dụng cho tối đa 50 khoản gần nhất.
+            </p>
+            {visibleCommissions.length ? (
+              <ul className="mt-2 divide-y divide-[var(--theme-border)]">
+                {visibleCommissions.map((item) => (
+                  <CommissionRow item={item} key={item.id} />
+                ))}
+              </ul>
+            ) : (
+              <p role="status">Không có khoản gần đây ở trạng thái này.</p>
+            )}
+          </>
         ) : (
           <p className="mt-3 rounded-xl border border-dashed border-[var(--theme-border)] p-5 text-sm text-[var(--theme-muted)]">
             Bạn chưa có khoản hoa hồng nào.
           </p>
         )}
       </section>
-    </main>
+    </div>
   );
 }

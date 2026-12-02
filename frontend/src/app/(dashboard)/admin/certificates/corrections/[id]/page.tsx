@@ -11,7 +11,7 @@ export default async function CertificateCorrectionPage({
   const { id } = await params;
   return (
     <RoleGate allowed={["SUPER_ADMIN"]}>
-      <main className="mx-auto max-w-6xl space-y-6 pb-8">
+      <div className="mx-auto max-w-6xl space-y-6 pb-8">
         <header className="border-b border-neutral-200 pb-6">
           <Link
             className="text-sm font-bold text-primary-700 underline"
@@ -28,7 +28,7 @@ export default async function CertificateCorrectionPage({
           </p>
         </header>
         <CertificateContentCorrection certificateId={id} key={id} />
-      </main>
+      </div>
     </RoleGate>
   );
 }

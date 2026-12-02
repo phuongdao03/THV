@@ -67,11 +67,11 @@ export function HrDashboardSummary() {
   if (summary.isPending) {
     return (
       <section
-        aria-label="Đang tải danh sách yêu cầu nhân sự"
+        aria-label="Đang tải tổng quan yêu cầu nhân sự"
         className="mx-auto max-w-7xl"
         role="status"
       >
-        <span className="sr-only">Đang tải danh sách yêu cầu nhân sự.</span>
+        <span className="sr-only">Đang tải tổng quan yêu cầu nhân sự.</span>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }, (_, index) => (
             <span
@@ -96,7 +96,7 @@ export function HrDashboardSummary() {
           className="font-bold text-[var(--theme-text)]"
           id="hr-dashboard-summary-title"
         >
-          Chưa tải được danh sách yêu cầu nhân sự
+          Chưa tải được tổng quan yêu cầu nhân sự
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--theme-muted)]">
           Dữ liệu chưa bị thay đổi. Hãy kiểm tra kết nối rồi thử lại.

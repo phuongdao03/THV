@@ -121,7 +121,7 @@ export function AdminWithdrawalsWorkspace() {
   });
 
   return (
-    <main className="workspace-screen mx-auto max-w-6xl space-y-6 pb-12">
+    <div className="workspace-screen mx-auto max-w-6xl space-y-6 pb-12">
       <WorkspacePageHeader
         description="Kiểm tra thông tin và ghi nhận phê duyệt theo quyền tài chính."
         icon={Wallet}
@@ -510,6 +510,6 @@ export function AdminWithdrawalsWorkspace() {
           />
         </>
       )}
-    </main>
+    </div>
   );
 }
