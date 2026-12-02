@@ -88,6 +88,34 @@ describe("DashboardAuthGuard", () => {
     );
   });
 
+  it("hides the dashboard and sends incomplete accounts to setup", async () => {
+    render(
+      <DashboardAuthGuard
+        initialUser={{
+          id: "new-member",
+          email: "new.member@gmail.com",
+          roles: ["USER"],
+          accountType: "PUBLIC_USER",
+          accountSetup: {
+            required: true,
+            usernameRequired: true,
+            passwordRequired: true,
+          },
+        }}
+      >
+        <p>Protected wallet content</p>
+      </DashboardAuthGuard>,
+      { wrapper: Wrapper },
+    );
+
+    expect(screen.queryByText("Protected wallet content")).toBeNull();
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(
+        "/complete-profile?next=%2Freviews%2Fassignment-1",
+      ),
+    );
+  });
+
   it("preserves a protected destination query when redirecting to login", async () => {
     navigationState.search = "tab=history&page=3";
     render(

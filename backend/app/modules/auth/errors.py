@@ -47,6 +47,15 @@ class UnauthenticatedError(DomainError):
         )
 
 
+class AccountSetupRequiredError(DomainError):
+    def __init__(self) -> None:
+        super().__init__(
+            code="ACCOUNT_SETUP_REQUIRED",
+            message="Complete your account setup before continuing.",
+            status_code=403,
+        )
+
+
 class ApplicantUpgradeNotAllowedError(DomainError):
     def __init__(self) -> None:
         super().__init__(

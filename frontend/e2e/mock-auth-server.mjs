@@ -32,6 +32,25 @@ const testApplicantUser = {
   isTestAccount: false,
   submissionFeeTestExemption: true,
 };
+const onboardingUser = {
+  id: "b57912cc-714c-4ab5-9fd9-1c5b38cd902b",
+  email: "new.member@gmail.com",
+  roles: ["VIEWER"],
+  accountType: "PUBLIC_USER",
+  accountSetup: {
+    required: true,
+    usernameRequired: true,
+    passwordRequired: true,
+  },
+};
+const completedOnboardingUser = {
+  ...onboardingUser,
+  accountSetup: {
+    required: false,
+    usernameRequired: false,
+    passwordRequired: false,
+  },
+};
 const reviewerUser = {
   id: "f57912cc-714c-4ab5-9fd9-1c5b38cd902b",
   email: "reviewer@tinhhoaviet.org.vn",
@@ -1365,7 +1384,10 @@ const server = createServer(async (request, response) => {
     const payload = await readJson(request);
     let authenticatedUser;
     let persona = "user";
-    if (payload.idToken === "e2e-super-admin-token") {
+    if (payload.idToken === "e2e-onboarding-token") {
+      authenticatedUser = onboardingUser;
+      persona = "onboarding";
+    } else if (payload.idToken === "e2e-super-admin-token") {
       authenticatedUser = superAdminUser;
       persona = "super-admin";
       durableJob = { ...initialDurableJob };
@@ -3470,6 +3492,27 @@ const server = createServer(async (request, response) => {
     send(response, 200, envelope({ status: "active" }));
     return;
   }
+  if (
+    request.method === "POST" &&
+    path === "/api/v1/auth/onboarding" &&
+    csrfProtected &&
+    sessionPersona === "onboarding"
+  ) {
+    const payload = await readJson(request);
+    if (
+      typeof payload.username !== "string" ||
+      typeof payload.password !== "string" ||
+      payload.password.length < 12
+    ) {
+      const failure = error(422, "ACCOUNT_SETUP_INVALID", "Setup is incomplete.");
+      send(response, failure.status, failure.body);
+      return;
+    }
+    send(response, 200, envelope(completedOnboardingUser), {
+      "Set-Cookie": "cns_e2e_persona=onboarding-complete; Path=/; SameSite=Lax",
+    });
+    return;
+  }
   if (request.method === "GET" && path === "/api/v1/auth/me" && authenticated) {
     send(
       response,
@@ -3483,6 +3526,10 @@ const server = createServer(async (request, response) => {
               ? reviewerUser
               : sessionPersona === "test-applicant"
                 ? testApplicantUser
+                : sessionPersona === "onboarding"
+                  ? onboardingUser
+                  : sessionPersona === "onboarding-complete"
+                    ? completedOnboardingUser
                 : sessionPersona === "applicant"
                   ? applicantUser
                   : sessionPersona === "public"

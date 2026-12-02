@@ -18,6 +18,7 @@ import { clearSignupIdentity, readSignupIdentity } from "@/lib/auth/username";
 import type { AccountType, AuthUser } from "@/lib/api/types";
 import { loginSchema, type LoginValues } from "@/lib/auth/schemas";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";
+import { accountSetupPath } from "@/lib/auth/account-setup";
 import { resolveDefaultWorkspace } from "@/lib/auth/role-workspaces";
 import { broadcastAuthSessionChange } from "@/lib/auth/session-sync";
 import { deliverVerificationEmail } from "@/lib/auth/verification-email";
@@ -60,7 +61,7 @@ export function LoginForm({
         : undefined,
     );
     const pending = readSignupIdentity(user.uid);
-    if (pending) {
+    if (pending && !result.user.accountSetup?.required) {
       try {
         await communityMemberApi.updateProfile({
           ...pending,
@@ -72,6 +73,8 @@ export function LoginForm({
       } finally {
         clearSignupIdentity(user.uid);
       }
+    } else if (pending) {
+      clearSignupIdentity(user.uid);
     }
     enterWorkspace(result.user);
   }
@@ -83,10 +86,13 @@ export function LoginForm({
         next,
         resolveDefaultWorkspace(user.roles, user.permissions ?? []),
       );
+    const finalDestination = user.accountSetup?.required
+      ? accountSetupPath(destination)
+      : destination;
     queryClient.setQueryData(["auth", "me"], user);
     broadcastAuthSessionChange();
     setNavigating(true);
-    router.replace(destination);
+    router.replace(finalDestination);
     router.refresh();
   }
 

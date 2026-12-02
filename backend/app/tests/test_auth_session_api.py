@@ -4,11 +4,15 @@ from uuid import UUID, uuid4
 
 import httpx
 
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.health import HealthService
+from app.db.session import get_session
 from app.main import create_application
+from app.modules.auth.account_setup import NO_ACCOUNT_SETUP, AccountSetupStatus
 from app.modules.auth.dependencies import (
+    get_account_setup_service,
     get_applicant_upgrade_service,
+    get_authenticated_principal,
     get_csrf_protected_principal,
     get_current_principal,
     get_employee_profile_link_status,
@@ -23,6 +27,9 @@ from app.modules.auth.session_service import (
     IssuedSession,
     SessionView,
 )
+from app.modules.auth.tokens import CsrfTokenManager
+from app.modules.community.dependencies import get_community_engagement_service
+from app.modules.community.engagement_service import CommunityEngagementService
 
 
 class StubSessionService:
@@ -121,6 +128,15 @@ class StubSessionService:
         )
 
 
+class StubDatabaseSession:
+    async def scalar(self, statement):
+        return None
+
+
+async def _stub_database_session():
+    yield StubDatabaseSession()
+
+
 class StubApplicantUpgradeService:
     async def upgrade(
         self,
@@ -136,6 +152,23 @@ class StubApplicantUpgradeService:
         )
 
 
+class StubAccountSetupService:
+    def __init__(self) -> None:
+        self.called = False
+
+    async def complete(
+        self,
+        *,
+        principal: AuthPrincipal,
+        username: str | None,
+        password: str | None,
+        client_ip: str,
+        community: CommunityEngagementService,
+    ) -> AccountSetupStatus:
+        self.called = True
+        return NO_ACCOUNT_SETUP
+
+
 async def _request(
     method: str,
     path: str,
@@ -145,14 +178,17 @@ async def _request(
     cookies: dict[str, str] | None = None,
     headers: dict[str, str] | None = None,
     upgrade_service: StubApplicantUpgradeService | None = None,
+    account_setup_service: StubAccountSetupService | None = None,
     is_employee: bool = False,
 ) -> httpx.Response:
+    csrf_secret = "test-csrf-secret-that-is-long-enough-32-bytes"
     settings = Settings.model_validate(
         {
             "app_env": "local",
             "auth_access_cookie_name": "cns_access",
             "auth_refresh_cookie_name": "cns_refresh",
             "auth_csrf_cookie_name": "cns_csrf",
+            "auth_csrf_secret": csrf_secret,
         }
     )
     app = create_application(
@@ -160,13 +196,21 @@ async def _request(
         health_service=HealthService({}),
     )
     app.dependency_overrides[get_session_service] = lambda: service
+    app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_current_principal] = lambda: service.principal
+    app.dependency_overrides[get_authenticated_principal] = lambda: service.principal
+    app.dependency_overrides[get_session] = _stub_database_session
     app.dependency_overrides[get_csrf_protected_principal] = lambda: service.principal
     app.dependency_overrides[get_employee_profile_link_status] = lambda: is_employee
     if upgrade_service is not None:
         app.dependency_overrides[get_applicant_upgrade_service] = lambda: (
             upgrade_service
         )
+    if account_setup_service is not None:
+        app.dependency_overrides[get_account_setup_service] = lambda: (
+            account_setup_service
+        )
+        app.dependency_overrides[get_community_engagement_service] = lambda: None
     transport = httpx.ASGITransport(app=app)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
@@ -207,6 +251,11 @@ def test_login_api_sets_secure_cookie_contract_without_returning_tokens() -> Non
             "permissions": [],
             "isEmployee": False,
             "isTestAccount": False,
+            "accountSetup": {
+                "required": False,
+                "usernameRequired": False,
+                "passwordRequired": False,
+            },
         }
     }
     assert "token" not in response.text.lower()
@@ -236,6 +285,43 @@ def test_me_and_sessions_api_return_current_user_scope() -> None:
     assert me_response.json()["data"]["isEmployee"] is True
     assert sessions_response.status_code == 200
     assert sessions_response.json()["data"][0]["isCurrent"] is True
+
+
+def test_account_setup_api_requires_a_valid_csrf_token() -> None:
+    service = StubSessionService()
+    setup_service = StubAccountSetupService()
+    csrf_secret = "test-csrf-secret-that-is-long-enough-32-bytes"
+    csrf_token = CsrfTokenManager(secret=csrf_secret).issue(service.session_id)
+
+    rejected_response = asyncio.run(
+        _request(
+            "POST",
+            "/api/v1/auth/onboarding",
+            service,
+            json={"username": "member_one", "password": "A strong password 2026"},
+            cookies={"cns_access": "access-token", "cns_csrf": "invalid-token"},
+            headers={"X-CSRF-Token": "invalid-token"},
+            account_setup_service=setup_service,
+        )
+    )
+    assert rejected_response.status_code == 403
+    assert rejected_response.json()["error"]["code"] == "CSRF_VALIDATION_FAILED"
+    assert setup_service.called is False
+
+    accepted_response = asyncio.run(
+        _request(
+            "POST",
+            "/api/v1/auth/onboarding",
+            service,
+            json={"username": "member_one", "password": "A strong password 2026"},
+            cookies={"cns_access": "access-token", "cns_csrf": csrf_token},
+            headers={"X-CSRF-Token": csrf_token},
+            account_setup_service=setup_service,
+        )
+    )
+
+    assert accepted_response.status_code == 200
+    assert setup_service.called is True
 
 
 def test_refresh_logout_and_revoke_session_use_cookie_csrf_contract() -> None:
@@ -340,4 +426,9 @@ def test_applicant_upgrade_api_returns_updated_account_scope() -> None:
         "permissions": [],
         "isEmployee": False,
         "isTestAccount": False,
+        "accountSetup": {
+            "required": False,
+            "usernameRequired": False,
+            "passwordRequired": False,
+        },
     }

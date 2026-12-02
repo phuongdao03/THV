@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
 from app.modules.auth.models import AccountType
 
@@ -193,6 +193,16 @@ class LoginRequest(BaseModel):
     ] = None
 
 
+class AccountSetupData(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid", populate_by_name=True, serialize_by_alias=True
+    )
+
+    required: bool = False
+    username_required: bool = Field(default=False, alias="usernameRequired")
+    password_required: bool = Field(default=False, alias="passwordRequired")
+
+
 class AuthUserData(BaseModel):
     model_config = ConfigDict(
         extra="forbid", populate_by_name=True, serialize_by_alias=True
@@ -205,6 +215,31 @@ class AuthUserData(BaseModel):
     account_type: AccountType | None = Field(alias="accountType")
     is_employee: bool = Field(default=False, alias="isEmployee")
     is_test_account: bool = Field(default=False, alias="isTestAccount")
+    account_setup: AccountSetupData = Field(
+        default_factory=AccountSetupData, alias="accountSetup"
+    )
+
+
+class CompleteAccountSetupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    username: Annotated[
+        str | None,
+        Field(
+            min_length=3,
+            max_length=24,
+            pattern=r"^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*$",
+        ),
+    ] = None
+    password: Annotated[
+        SecretStr | None,
+        Field(min_length=12, max_length=128),
+    ] = None
+
+    @field_validator("username")
+    @classmethod
+    def normalize_username(cls, value: str | None) -> str | None:
+        return value.lower() if value is not None else None
 
 
 class UsernameLoginRequest(BaseModel):

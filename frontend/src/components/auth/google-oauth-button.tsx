@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, authApi } from "@/lib/api/client";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";
+import { accountSetupPath } from "@/lib/auth/account-setup";
 import { ensureReferralAttribution } from "@/lib/auth/referral-attribution";
 import { broadcastAuthSessionChange } from "@/lib/auth/session-sync";
 import {
@@ -120,7 +121,11 @@ export function GoogleOAuthButton({
       queryClient.setQueryData(["auth", "me"], result.user);
       broadcastAuthSessionChange();
       setNavigating(true);
-      router.replace(destination);
+      router.replace(
+        result.user.accountSetup?.required
+          ? accountSetupPath(destination)
+          : destination,
+      );
       router.refresh();
     },
     [accountType, next, queryClient, router],

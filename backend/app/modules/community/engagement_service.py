@@ -553,6 +553,26 @@ class CommunityEngagementService:
                 return False
             return not await self._repository.username_taken(name)
 
+    async def claim_initial_username_in_transaction(
+        self,
+        principal: AuthPrincipal,
+        username: str,
+    ) -> None:
+        """Claim a generated profile username inside the caller's transaction."""
+        profile = await self._repository.get_profile(principal.user_id)
+        if profile is None:
+            profile = CommunityProfile(
+                user_id=principal.user_id,
+                username=f"member-{principal.user_id.hex}",
+            )
+            self._repository.add_profile(profile)
+            await self._session.flush()
+        if not GENERATED_USERNAME.fullmatch(profile.username):
+            if profile.username != username:
+                raise CommunityConflictError()
+            return
+        await self._claim_username(principal, profile, username)
+
     async def _claim_username(
         self, principal: AuthPrincipal, profile: CommunityProfile, name: str
     ) -> None:

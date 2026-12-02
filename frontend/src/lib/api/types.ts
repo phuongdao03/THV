@@ -449,6 +449,13 @@ export interface AuthUser {
   accountType: AccountType | null;
   isEmployee?: boolean;
   isTestAccount?: boolean;
+  accountSetup?: AccountSetupStatus;
+}
+
+export interface AccountSetupStatus {
+  required: boolean;
+  usernameRequired: boolean;
+  passwordRequired: boolean;
 }
 
 export type AdminUserStatus = "PENDING" | "ACTIVE" | "SUSPENDED" | "DELETED";

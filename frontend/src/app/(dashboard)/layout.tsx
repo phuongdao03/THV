@@ -5,11 +5,20 @@ import { redirect } from "next/navigation";
 import { DashboardAuthGuard } from "@/components/auth/dashboard-auth-guard";
 import { DashboardShell } from "@/components/layout/shells";
 import { PageLoading } from "@/components/ui/page-loading";
+import { accountSetupPath } from "@/lib/auth/account-setup";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";
 import { getServerAuthState } from "@/lib/auth/server-session";
 
 async function DashboardLayoutContent({ children }: { children: ReactNode }) {
   const authState = await getServerAuthState();
+  if (authState.user?.accountSetup?.required) {
+    const requestHeaders = await headers();
+    const destination = safeLocalDestination(
+      requestHeaders.get("x-thv-request-destination") ?? undefined,
+      "/workspace",
+    );
+    redirect(accountSetupPath(destination));
+  }
   if (!authState.user && !authState.hasRefreshCookie) {
     const requestHeaders = await headers();
     const destination = safeLocalDestination(

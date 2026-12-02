@@ -38,12 +38,27 @@ vi.mock("firebase/auth", () => ({
   signInWithRedirect: mocks.signInWithRedirect,
 }));
 
-function mockExchange(email: string, roles = ["PUBLIC_USER"]) {
+function mockExchange(
+  email: string,
+  roles = ["PUBLIC_USER"],
+  accountSetup?: {
+    required: boolean;
+    usernameRequired: boolean;
+    passwordRequired: boolean;
+  },
+) {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
     new Response(
       JSON.stringify({
         success: true,
-        data: { user: { id: "user-1", email, roles } },
+        data: {
+          user: {
+            id: "user-1",
+            email,
+            roles,
+            ...(accountSetup ? { accountSetup } : {}),
+          },
+        },
         meta: { request_id: "request-1" },
       }),
       { status: 200, headers: { "Content-Type": "application/json" } },
@@ -261,5 +276,32 @@ describe("GoogleOAuthButton", () => {
       ),
     );
     expect(mocks.replace).toHaveBeenCalledWith("/workspace");
+  });
+
+  it("sends an incomplete public account to setup and preserves its destination", async () => {
+    mocks.signInWithPopup.mockResolvedValue({
+      user: { getIdToken: vi.fn(async () => "firebase-token") },
+    });
+    mockExchange("new.member@gmail.com", ["USER"], {
+      required: true,
+      usernameRequired: true,
+      passwordRequired: true,
+    });
+
+    render(
+      <GoogleOAuthButton
+        accountType="PUBLIC_USER"
+        next="/dossiers/new?campaign=autumn"
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Google/ }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.replace).toHaveBeenCalledWith(
+        "/complete-profile?next=%2Fdossiers%2Fnew%3Fcampaign%3Dautumn",
+      ),
+    );
   });
 });

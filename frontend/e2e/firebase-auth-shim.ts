@@ -90,7 +90,7 @@ export async function signInWithPopup(
   const isInvitation = window.location.pathname.includes("staff-invitation");
   const signedIn = isInvitation
     ? user("reviewer@tinhhoaviet.org.vn", "e2e-staff-invitation-token")
-    : user("applicant@tinhhoaviet.org.vn", "e2e-applicant-token");
+    : googleSignInUser();
   target.currentUser = signedIn;
   return { user: signedIn };
 }
@@ -111,7 +111,7 @@ export async function getRedirectResult(
   }
   callback.searchParams.delete("__cns_e2e_firebase_redirect");
   window.history.replaceState(null, "", callback);
-  const signedIn = user("applicant@tinhhoaviet.org.vn", "e2e-applicant-token");
+  const signedIn = googleSignInUser();
   target.currentUser = signedIn;
   return { user: signedIn };
 }
@@ -121,3 +121,9 @@ export async function signOut(target: E2EAuth): Promise<void> {
 }
 
 export type User = E2EUser;
+
+function googleSignInUser(): E2EUser {
+  return new URLSearchParams(window.location.search).get("e2e_onboarding") === "1"
+    ? user("new.member@gmail.com", "e2e-onboarding-token")
+    : user("applicant@tinhhoaviet.org.vn", "e2e-applicant-token");
+}

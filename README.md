@@ -57,6 +57,11 @@ The implemented dossier payment-at-submission and TEST-isolation design is
 documented in [its spec](docs/specs/dossier-payment-at-submission-v2.md) and
 [handoff](docs/handoffs/dossier-submission-payment-test.md).
 
+First-time Google account setup is implemented for incomplete public accounts.
+See the [authentication spec](docs/specs/google-first-login-onboarding.md) and
+[implementation handoff](docs/handoffs/google-first-login-onboarding.md) for
+behavior, verification and the remaining browser E2E check.
+
 ## Local development
 
 ### Requirements

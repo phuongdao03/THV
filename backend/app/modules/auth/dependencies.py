@@ -12,7 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
+from app.modules.auth.account_setup import AccountSetupService, get_account_setup_status
 from app.modules.auth.errors import (
+    AccountSetupRequiredError,
     CsrfValidationError,
     OAuthProviderUnavailableError,
     UnauthenticatedError,
@@ -48,7 +50,7 @@ SettingsDependency = Annotated[Settings, Depends(get_settings)]
 
 async def get_employee_profile_link_status(
     session: SessionDependency,
-    principal: "CurrentPrincipalDependency",
+    principal: "AuthenticatedPrincipalDependency",
 ) -> bool:
     employee_id = await session.scalar(
         select(Employee.id).where(Employee.user_id == principal.user_id).limit(1)
@@ -316,7 +318,7 @@ FirebaseVerificationEmailServiceDependency = Annotated[
 ]
 
 
-async def get_current_principal(
+async def get_authenticated_principal(
     request: Request,
     service: SessionServiceDependency,
     settings: SettingsDependency,
@@ -327,6 +329,16 @@ async def get_current_principal(
 
         raise UnauthenticatedError()
     return await service.authenticate_access(access_token)
+
+
+async def get_current_principal(
+    principal: "AuthenticatedPrincipalDependency",
+    session: SessionDependency,
+) -> AuthPrincipal:
+    setup = await get_account_setup_status(session, principal)
+    if setup.required:
+        raise AccountSetupRequiredError()
+    return principal
 
 
 async def get_optional_current_principal(
@@ -346,6 +358,11 @@ async def get_optional_current_principal(
 CurrentPrincipalDependency = Annotated[
     AuthPrincipal,
     Depends(get_current_principal),
+]
+
+AuthenticatedPrincipalDependency = Annotated[
+    AuthPrincipal,
+    Depends(get_authenticated_principal),
 ]
 
 OptionalCurrentPrincipalDependency = Annotated[
@@ -374,9 +391,65 @@ async def get_csrf_protected_principal(
     return principal
 
 
+async def get_csrf_protected_authenticated_principal(
+    request: Request,
+    principal: AuthenticatedPrincipalDependency,
+    settings: SettingsDependency,
+) -> AuthPrincipal:
+    csrf_cookie = request.cookies.get(settings.auth_csrf_cookie_name)
+    csrf_header = request.headers.get("X-CSRF-Token")
+    secret = settings.auth_csrf_secret
+    if (
+        csrf_cookie is None
+        or csrf_header is None
+        or not secrets.compare_digest(csrf_cookie, csrf_header)
+        or not CsrfTokenManager(
+            secret=secret.get_secret_value() if secret is not None else ""
+        ).verify(csrf_cookie, principal.session_id)
+    ):
+        raise CsrfValidationError()
+    return principal
+
+
 CsrfProtectedPrincipalDependency = Annotated[
     AuthPrincipal,
     Depends(get_csrf_protected_principal),
+]
+
+CsrfProtectedAuthenticatedPrincipalDependency = Annotated[
+    AuthPrincipal,
+    Depends(get_csrf_protected_authenticated_principal),
+]
+
+
+async def get_account_setup_service(
+    session: SessionDependency,
+    settings: SettingsDependency,
+) -> AsyncIterator[AccountSetupService]:
+    redis_client: Redis = Redis.from_url(
+        settings.redis_url,
+        socket_connect_timeout=settings.readiness_timeout_seconds,
+        socket_timeout=settings.readiness_timeout_seconds,
+    )
+    try:
+        yield AccountSetupService(
+            session=session,
+            password_hasher=Argon2PasswordHasher(),
+            rate_limiter=RedisAuthRateLimiter(
+                redis_client,
+                scope="account-setup",
+                ip_attempts=settings.auth_password_reset_ip_limit,
+                email_attempts=settings.auth_password_reset_email_limit,
+                window_seconds=settings.auth_password_reset_rate_window_seconds,
+            ),
+        )
+    finally:
+        await redis_client.aclose()
+
+
+AccountSetupServiceDependency = Annotated[
+    AccountSetupService,
+    Depends(get_account_setup_service),
 ]
 
 

@@ -464,6 +464,12 @@ export const authApi = {
       signal: AbortSignal.timeout(15_000),
     });
   },
+  completeAccountSetup(input: { username?: string; password?: string }) {
+    return request<AuthUser>("/auth/onboarding", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  },
   recordActivity() {
     return request<{ status: "active" }>("/auth/activity", {
       method: "POST",

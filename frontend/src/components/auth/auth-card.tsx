@@ -36,9 +36,9 @@ export function AuthCard({
       </CardHeader>
       <CardContent className="space-y-6 px-6 pb-7 sm:px-8 sm:pb-8">
         {children}
-        <p className="auth-card-footer border-t pt-6 text-center text-sm">
+        <div className="auth-card-footer border-t pt-6 text-center text-sm">
           {footer}
-        </p>
+        </div>
       </CardContent>
     </Card>
   );

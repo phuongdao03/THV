@@ -254,6 +254,50 @@ describe("LoginForm", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/data-manager"));
   });
 
+  it("requires account setup after a verified Gmail sign-in", async () => {
+    signInWithEmailAndPassword.mockResolvedValue({
+      user: {
+        uid: "new-google-user",
+        emailVerified: true,
+        getIdToken: async () => "verified-google-token",
+      },
+    });
+    vi.spyOn(authApi, "exchangeFirebaseToken").mockResolvedValue({
+      user: {
+        id: "new-user",
+        email: "new.member@gmail.com",
+        roles: ["USER"],
+        accountType: "PUBLIC_USER",
+        accountSetup: {
+          required: true,
+          usernameRequired: true,
+          passwordRequired: true,
+        },
+      },
+    });
+    render(<LoginForm next="/dossiers/new?campaign=autumn" />, {
+      wrapper: Wrapper,
+    });
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /^Email/ }),
+      "new.member@gmail.com",
+    );
+    await userEvent.type(
+      screen.getByLabelText("M\u1eadt kh\u1ea9u"),
+      "valid password",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "\u0110\u0103ng nh\u1eadp" }),
+    );
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(
+        "/complete-profile?next=%2Fdossiers%2Fnew%3Fcampaign%3Dautumn",
+      ),
+    );
+  });
+
   it("sends a verification email instead of exchanging an unverified Firebase identity", async () => {
     const firebaseUser = {
       emailVerified: false,

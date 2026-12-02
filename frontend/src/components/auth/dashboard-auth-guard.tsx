@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { subscribeToAuthSessionChanges } from "@/lib/auth/session-sync";
 
 import { authApi } from "@/lib/api/client";
+import { accountSetupPath } from "@/lib/auth/account-setup";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";
 import type { AuthUser } from "@/lib/api/types";
 import { AuthUserProvider } from "@/lib/auth/user-context";
@@ -53,6 +54,14 @@ export function DashboardAuthGuard({
   );
 
   useEffect(() => {
+    if (!isPending && !isFetching && effectiveUser?.accountSetup?.required) {
+      const destination = safeLocalDestination(
+        `${pathname || "/workspace"}${query ? `?${query}` : ""}`,
+        "/workspace",
+      );
+      router.replace(accountSetupPath(destination));
+      return;
+    }
     if (!isPending && !isFetching && !effectiveUser) {
       const next = safeLocalDestination(
         `${pathname || "/workspace"}${query ? `?${query}` : ""}`,
@@ -62,7 +71,12 @@ export function DashboardAuthGuard({
     }
   }, [effectiveUser, isPending, isFetching, pathname, query, router]);
 
-  if (isPending || !effectiveUser || (sessionSyncPending && isFetching)) {
+  if (
+    isPending ||
+    !effectiveUser ||
+    effectiveUser.accountSetup?.required ||
+    (sessionSyncPending && isFetching)
+  ) {
     return (
       <div
         className="grid min-h-dvh place-items-center bg-background text-neutral-700"

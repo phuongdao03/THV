@@ -3,12 +3,20 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Request, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.schemas import ErrorEnvelope, ResponseMeta, SuccessEnvelope
 from app.modules.audit.service import AuditService
+from app.modules.auth.account_setup import (
+    NO_ACCOUNT_SETUP,
+    get_account_setup_status,
+)
 from app.modules.auth.dependencies import (
+    AccountSetupServiceDependency,
     ApplicantUpgradeServiceDependency,
+    AuthenticatedPrincipalDependency,
+    CsrfProtectedAuthenticatedPrincipalDependency,
     CsrfProtectedPrincipalDependency,
     CurrentPrincipalDependency,
     EmployeeProfileLinkDependency,
@@ -23,12 +31,15 @@ from app.modules.auth.dependencies import (
     UsernameLoginServiceDependency,
 )
 from app.modules.auth.errors import UnauthenticatedError
+from app.modules.auth.models import AccountType
 from app.modules.auth.oauth import create_oauth_attempt
 from app.modules.auth.schemas import (
+    AccountSetupData,
     ApplicantUpgradeRequest,
     AuthSessionData,
     AuthStatusData,
     AuthUserData,
+    CompleteAccountSetupRequest,
     EmailVerifiedData,
     FirebaseExchangeRequest,
     FirebaseVerificationEmailRequest,
@@ -46,9 +57,42 @@ from app.modules.auth.schemas import (
     UsernameLoginRequest,
     VerifyEmailRequest,
 )
-from app.modules.auth.session_service import ClientMetadata, IssuedSession
+from app.modules.auth.session_service import (
+    AuthPrincipal,
+    ClientMetadata,
+    IssuedSession,
+)
+from app.modules.community.dependencies import CommunityEngagementServiceDependency
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+
+
+async def _auth_user_data(
+    principal: AuthPrincipal,
+    session: AsyncSession,
+    *,
+    is_employee: bool = False,
+) -> AuthUserData:
+    setup = (
+        await get_account_setup_status(session, principal)
+        if principal.account_type is AccountType.PUBLIC_USER
+        else NO_ACCOUNT_SETUP
+    )
+    return AuthUserData(
+        id=principal.user_id,
+        email=principal.email,
+        roles=principal.roles,
+        permissions=principal.permissions,
+        accountType=principal.account_type,
+        isEmployee=is_employee,
+        isTestAccount=principal.is_test_account,
+        accountSetup=AccountSetupData(
+            required=setup.required,
+            usernameRequired=setup.username_required,
+            passwordRequired=setup.password_required,
+        ),
+    )
+
 
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     422: {
@@ -263,6 +307,7 @@ async def exchange_firebase_token(
     runtime: FirebaseAuthRuntimeDependency,
     session_service: SessionServiceDependency,
     settings: SettingsDependency,
+    session: SessionDependency,
 ) -> SuccessEnvelope[LoginData]:
     client_ip = request.client.host if request.client is not None else "unknown"
     await runtime.rate_limiter.check(client_ip)
@@ -283,16 +328,7 @@ async def exchange_firebase_token(
     )
     _set_auth_cookies(response, completion.issued, settings)
     return SuccessEnvelope(
-        data=LoginData(
-            user=AuthUserData(
-                id=principal.user_id,
-                email=principal.email,
-                roles=principal.roles,
-                permissions=principal.permissions,
-                accountType=principal.account_type,
-                isTestAccount=principal.is_test_account,
-            )
-        ),
+        data=LoginData(user=await _auth_user_data(principal, session)),
         meta=ResponseMeta(request_id=request.state.request_id),
     )
 
@@ -309,6 +345,7 @@ async def username_login(
     service: UsernameLoginServiceDependency,
     sessions: SessionServiceDependency,
     settings: SettingsDependency,
+    session: SessionDependency,
 ) -> SuccessEnvelope[LoginData]:
     issued = await service.login(
         username=payload.username,
@@ -318,16 +355,7 @@ async def username_login(
     principal = await sessions.authenticate_access(issued.access_token)
     _set_auth_cookies(response, issued, settings)
     return SuccessEnvelope(
-        data=LoginData(
-            user=AuthUserData(
-                id=principal.user_id,
-                email=principal.email,
-                roles=principal.roles,
-                permissions=principal.permissions,
-                accountType=principal.account_type,
-                isTestAccount=principal.is_test_account,
-            )
-        ),
+        data=LoginData(user=await _auth_user_data(principal, session)),
         meta=ResponseMeta(request_id=request.state.request_id),
     )
 
@@ -472,6 +500,7 @@ async def login(
     response: Response,
     service: SessionServiceDependency,
     settings: SettingsDependency,
+    session: SessionDependency,
 ) -> SuccessEnvelope[LoginData]:
     issued = await service.login(
         email=str(payload.email),
@@ -481,16 +510,7 @@ async def login(
     principal = await service.authenticate_access(issued.access_token)
     _set_auth_cookies(response, issued, settings)
     return SuccessEnvelope(
-        data=LoginData(
-            user=AuthUserData(
-                id=principal.user_id,
-                email=principal.email,
-                roles=principal.roles,
-                permissions=principal.permissions,
-                accountType=principal.account_type,
-                isTestAccount=principal.is_test_account,
-            )
-        ),
+        data=LoginData(user=await _auth_user_data(principal, session)),
         meta=ResponseMeta(request_id=request.state.request_id),
     )
 
@@ -598,19 +618,48 @@ async def logout(
 )
 async def me(
     request: Request,
-    principal: CurrentPrincipalDependency,
+    principal: AuthenticatedPrincipalDependency,
     is_employee: EmployeeProfileLinkDependency,
+    session: SessionDependency,
 ) -> SuccessEnvelope[AuthUserData]:
     return SuccessEnvelope(
-        data=AuthUserData(
-            id=principal.user_id,
-            email=principal.email,
-            roles=principal.roles,
-            permissions=principal.permissions,
-            accountType=principal.account_type,
-            isTestAccount=principal.is_test_account,
-            isEmployee=is_employee,
-        ),
+        data=await _auth_user_data(principal, session, is_employee=is_employee),
+        meta=ResponseMeta(request_id=request.state.request_id),
+    )
+
+
+@router.post(
+    "/onboarding",
+    response_model=SuccessEnvelope[AuthUserData],
+    responses={
+        401: AUTH_ERROR_RESPONSES[401],
+        403: AUTH_ERROR_RESPONSES[403],
+        409: {
+            "description": "The username is unavailable or already set.",
+            "model": ErrorEnvelope,
+        },
+        422: ERROR_RESPONSES[422],
+        429: AUTH_ERROR_RESPONSES[429],
+        503: ERROR_RESPONSES[503],
+    },
+)
+async def complete_account_setup(
+    payload: CompleteAccountSetupRequest,
+    request: Request,
+    principal: CsrfProtectedAuthenticatedPrincipalDependency,
+    service: AccountSetupServiceDependency,
+    community: CommunityEngagementServiceDependency,
+    session: SessionDependency,
+) -> SuccessEnvelope[AuthUserData]:
+    await service.complete(
+        principal=principal,
+        username=payload.username.lower() if payload.username else None,
+        password=payload.password.get_secret_value() if payload.password else None,
+        client_ip=request.client.host if request.client is not None else "unknown",
+        community=community,
+    )
+    return SuccessEnvelope(
+        data=await _auth_user_data(principal, session),
         meta=ResponseMeta(request_id=request.state.request_id),
     )
 
