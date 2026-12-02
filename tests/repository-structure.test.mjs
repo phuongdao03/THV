@@ -20,6 +20,7 @@ const approvedRootEntries = new Set([
   ".gitattributes",
   ".github",
   ".gitignore",
+  ".gitleaksignore",
   ".gitleaks.toml",
   ".node-version",
   ".npmrc",
