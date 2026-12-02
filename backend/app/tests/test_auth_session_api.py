@@ -181,7 +181,7 @@ async def _request(
     account_setup_service: StubAccountSetupService | None = None,
     is_employee: bool = False,
 ) -> httpx.Response:
-    csrf_secret = "test-csrf-secret-that-is-long-enough-32-bytes"
+    csrf_secret = "b" * 64
     settings = Settings.model_validate(
         {
             "app_env": "local",
@@ -290,7 +290,7 @@ def test_me_and_sessions_api_return_current_user_scope() -> None:
 def test_account_setup_api_requires_a_valid_csrf_token() -> None:
     service = StubSessionService()
     setup_service = StubAccountSetupService()
-    csrf_secret = "test-csrf-secret-that-is-long-enough-32-bytes"
+    csrf_secret = "b" * 64
     csrf_token = CsrfTokenManager(secret=csrf_secret).issue(service.session_id)
 
     rejected_response = asyncio.run(
