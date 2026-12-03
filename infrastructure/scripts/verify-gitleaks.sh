@@ -25,6 +25,28 @@ cleanup() {
 }
 trap cleanup EXIT
 
+ensure_scanner_image() {
+  if docker image inspect "${scanner_image}" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local attempt
+  for attempt in 1 2 3; do
+    if docker pull "${scanner_image}"; then
+      return 0
+    fi
+    if [[ "${attempt}" -lt 3 ]]; then
+      printf 'Gitleaks image pull failed (attempt %s/3); retrying.\n' "${attempt}" >&2
+      sleep "$((attempt * 5))"
+    fi
+  done
+
+  printf 'Unable to pull the Gitleaks image after 3 attempts.\n' >&2
+  return 1
+}
+
+ensure_scanner_image
+
 existing_worktree_files() {
   while IFS= read -r -d '' path; do
     if [[ -f "${repository_root}/${path}" ]]; then
