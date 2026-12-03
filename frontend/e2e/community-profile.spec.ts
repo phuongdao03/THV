@@ -32,6 +32,7 @@ const envelope = (data: unknown) => ({
 
 test("community Admin card and public profile work from mobile to desktop", async ({
   page,
+  request,
 }, info) => {
   const requests: string[] = [];
   await page.route("**/api/v1/community/**", (route) => {
@@ -57,6 +58,8 @@ test("community Admin card and public profile work from mobile to desktop", asyn
     }
     return route.fallback();
   });
+  // Compile the profile route without affecting browser request assertions.
+  await request.get(`/community/members/${username}`, { maxRedirects: 0 });
   await page.goto("/community");
   const trigger = page.getByRole("link", {
     name: author.displayName,

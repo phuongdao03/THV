@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -292,9 +293,7 @@ async function main() {
   const outputDirectory = resolve(process.argv[3]);
   const startedAt = new Date().toISOString();
   const results = [];
-  const temporaryRoot = await mkdtemp(
-    join(repositoryRoot, ".document-proof-gate-"),
-  );
+  const temporaryRoot = await mkdtemp(join(tmpdir(), "document-proof-gate-"));
   try {
     for (const scenario of documentProofScenarios) {
       results.push(await runScenario(scenario, temporaryRoot));

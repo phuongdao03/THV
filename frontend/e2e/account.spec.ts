@@ -34,6 +34,10 @@ test("account page presents profile and permission-aware organization UI", async
 }) => {
   await page.goto("/account");
 
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    "noindex, nofollow",
+  );
   await expect(
     page.getByRole("heading", { level: 1, name: "Tài khoản của bạn" }),
   ).toBeVisible();

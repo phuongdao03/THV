@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -8,6 +9,10 @@ import { PageLoading } from "@/components/ui/page-loading";
 import { accountSetupPath } from "@/lib/auth/account-setup";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";
 import { getServerAuthState } from "@/lib/auth/server-session";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 async function DashboardLayoutContent({ children }: { children: ReactNode }) {
   const authState = await getServerAuthState();

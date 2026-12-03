@@ -74,7 +74,7 @@ test("owner can follow ordinary publication or promote the same older dossier", 
     .getByRole("link", { name: "Quảng bá hồ sơ này" })
     .scrollIntoViewIfNeeded();
   await page.screenshot({
-    path: `../docs/ux-evidence-2026-10-27/promotion-${info.project.name}.png`,
+    path: info.outputPath(`promotion-${info.project.name}.png`),
     fullPage: true,
     scale: "css",
   });

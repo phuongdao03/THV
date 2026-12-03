@@ -48,7 +48,7 @@ test("certificate sharing recovers when the browser denies clipboard access", as
     })),
   ).toEqual([]);
   await page.screenshot({
-    path: `../docs/ux-evidence-2026-10-27/share-recovery-${info.project.name}.png`,
+    path: info.outputPath(`share-recovery-${info.project.name}.png`),
     fullPage: true,
     scale: "css",
   });

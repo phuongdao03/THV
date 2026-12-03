@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const mockApi = "http://127.0.0.1:4010";
+const mockApi = `http://127.0.0.1:${process.env.E2E_MOCK_PORT ?? "4010"}`;
 const dossierId = "9155dbf5-bb3e-449d-8bf0-9572cc642cac";
 const paymentOrderId = "a255dbf5-bb3e-449d-8bf0-9572cc642cac";
 

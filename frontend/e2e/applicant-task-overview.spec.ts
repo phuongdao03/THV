@@ -97,11 +97,6 @@ test("applicant sees older actionable dossiers at every viewport in both themes"
           fullPage: true,
           scale: "css",
         });
-        await page.screenshot({
-          path: `../docs/ux-evidence-2026-10-27/account-summary-${colorScheme}-${width}.png`,
-          fullPage: true,
-          scale: "css",
-        });
       }
     }
   }

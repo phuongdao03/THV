@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
 const mockPort = Number(process.env.E2E_MOCK_PORT ?? 4010);
+const mockCheckoutUrl = `http://127.0.0.1:${mockPort}/mock-checkout`;
 const guidePreviewArticles = process.env.GUIDE_PREVIEW_DATA_PATH
   ? JSON.parse(readFileSync(process.env.GUIDE_PREVIEW_DATA_PATH, "utf8"))
   : null;
@@ -2143,7 +2144,7 @@ const server = createServer(async (request, response) => {
       status: "PENDING",
       expiresAt: "2026-08-01T08:15:00Z",
       paidAt: null,
-      checkoutUrl: "http://127.0.0.1:4010/mock-checkout",
+      checkoutUrl: mockCheckoutUrl,
       qrPayload: "THV|PAY-2026-E2E00003",
       createdAt: "2026-08-01T08:00:00Z",
       updatedAt: "2026-08-01T08:00:00Z",
@@ -2658,8 +2659,7 @@ const server = createServer(async (request, response) => {
   ) {
     paymentOrder = {
       ...paymentOrder,
-      checkoutUrl:
-        paymentOrder.checkoutUrl ?? "http://127.0.0.1:4010/mock-checkout",
+      checkoutUrl: paymentOrder.checkoutUrl ?? mockCheckoutUrl,
       qrPayload: paymentOrder.qrPayload ?? `THV|${paymentOrder.orderCode}`,
       updatedAt: "2026-08-01T08:00:00Z",
     };

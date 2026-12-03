@@ -124,7 +124,9 @@ for (const { persona, routes } of journeys) {
           }
           if (route === "/admin/content" && (width === 390 || width === 1440))
             await page.screenshot({
-              path: `../docs/ux-evidence-2026-10-27/content-${theme === "Giao diện sáng" ? "light" : "dark"}-${width}.png`,
+              path: info.outputPath(
+                `content-${theme === "Giao diện sáng" ? "light" : "dark"}-${width}.png`,
+              ),
               fullPage: true,
               scale: "css",
             });
@@ -136,7 +138,7 @@ for (const { persona, routes } of journeys) {
       contentType: "application/json",
     });
     await writeFile(
-      `../docs/ux-evidence-2026-10-27/role-audit-${persona}.json`,
+      info.outputPath(`role-audit-${persona}.json`),
       JSON.stringify(
         {
           widths: [360, 375, 390, 430, 768, 1024, 1440],

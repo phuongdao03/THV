@@ -58,6 +58,8 @@ export default defineConfig({
           port: applicationPort,
           reuseExistingServer: !process.env.CI && !strictApplicationServer,
           env: {
+            // Keep the Next dev indicator clear of mobile navigation.
+            CI: "true",
             API_BASE_URL: `http://127.0.0.1:${mockApiPort}`,
             APP_BASE_URL: applicationUrl,
             AUTH_E2E_SHIM: "true",
@@ -76,6 +78,7 @@ export default defineConfig({
     : ["desktop-chrome", "mobile-chrome"]
   ).map((name) => ({
     name,
+    outputDir: `test-results/${previewRun ? "preview" : "full"}/${name}`,
     use:
       name === "desktop-chrome"
         ? { ...devices["Desktop Chrome"], channel: "chrome" }

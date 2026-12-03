@@ -80,7 +80,9 @@ test("member chat uses a room rail and a focused mobile conversation", async ({
         ),
       ).toBe(true);
       await chat.screenshot({
-        path: `../docs/ux-evidence-2026-10-27/chat-redesign-${theme === "Giao diện sáng" ? "light" : "dark"}-${width}-${info.project.name}.png`,
+        path: info.outputPath(
+          `chat-redesign-${theme === "Giao diện sáng" ? "light" : "dark"}-${width}-${info.project.name}.png`,
+        ),
       });
     }
   }

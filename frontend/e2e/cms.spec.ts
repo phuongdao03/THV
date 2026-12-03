@@ -52,6 +52,7 @@ for (const action of ["Ẩn tác phẩm", "Tạm ngưng", "Lưu trữ"]) {
     page,
     isMobile,
   }) => {
+    const slug = "di-san-so-tinh-hoa-viet";
     if (isMobile) await page.setViewportSize({ width: 393, height: 600 });
     await page.goto("/admin/content");
     await page.getByRole("button", { name: /Di sản số THV/ }).click();
@@ -67,7 +68,6 @@ for (const action of ["Ẩn tác phẩm", "Tạm ngưng", "Lưu trữ"]) {
     const baseURL = new URL(page.url()).origin;
     const guest = await browser.newContext({ baseURL });
     try {
-      const slug = "di-san-so-tinh-hoa-viet";
       expect(
         (await guest.request.get(`/api/v1/public/works/${slug}`)).status(),
       ).toBe(404);
@@ -83,6 +83,7 @@ for (const action of ["Ẩn tác phẩm", "Tạm ngưng", "Lưu trữ"]) {
       ).toBeVisible();
       await page.getByRole("button", { name: "Xem trước" }).click();
       await expect(guestLink).toHaveAttribute("href", `/works/${slug}`);
+      await page.getByRole("button", { name: "Đóng xem trước" }).click();
       const guestPage = await guest.newPage();
       await guestPage.goto(`/works/${slug}`);
       await expect(
@@ -94,7 +95,6 @@ for (const action of ["Ẩn tác phẩm", "Tạm ngưng", "Lưu trữ"]) {
       await expect(
         guestPage.getByText(/Một bản giới thiệu công khai/),
       ).toBeVisible();
-      await page.getByRole("button", { name: "Đóng xem trước" }).click();
       await page.getByRole("button", { name: action, exact: true }).click();
       const dialog = page.getByRole("dialog");
       await expect(dialog.getByText(/khách sẽ không mở được/i)).toBeVisible();

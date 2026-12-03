@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("a new Google account must finish setup before entering the workspace", async ({
   page,
+  request,
 }) => {
   const pageErrors: string[] = [];
   let usernameAvailabilityCalls = 0;
@@ -16,6 +17,8 @@ test("a new Google account must finish setup before entering the workspace", asy
     },
   );
 
+  // Compile the form route before timing the OAuth navigation.
+  await request.get("/complete-profile", { maxRedirects: 0 });
   await page.goto("/login?e2e_onboarding=1&next=%2Fworkspace");
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "Tiếp tục với Google" }).click();
