@@ -4246,10 +4246,25 @@ const server = createServer(async (request, response) => {
   }
 
   if (request.method === "GET" && authenticated) {
-    const demoBank = {
-      bankBin: "DEMO001",
-      bankName: "Ngân hàng mẫu (dữ liệu minh họa)",
-    };
+    const demoBanks = [
+      { bankBin: "970436", bankName: "Ngân hàng TMCP Ngoại thương Việt Nam" },
+      { bankBin: "970422", bankName: "Ngân hàng TMCP Quân đội" },
+      { bankBin: "970407", bankName: "Ngân hàng TMCP Kỹ thương Việt Nam" },
+      {
+        bankBin: "970418",
+        bankName: "Ngân hàng TMCP Đầu tư và Phát triển Việt Nam",
+      },
+      { bankBin: "970415", bankName: "Ngân hàng TMCP Công thương Việt Nam" },
+      {
+        bankBin: "970405",
+        bankName: "Ngân hàng Nông nghiệp và Phát triển Nông thôn Việt Nam",
+      },
+      { bankBin: "970416", bankName: "Ngân hàng TMCP Á Châu" },
+      { bankBin: "970423", bankName: "Ngân hàng TMCP Tiên Phong" },
+      { bankBin: "970432", bankName: "Ngân hàng TMCP Việt Nam Thịnh Vượng" },
+      { bankBin: "970403", bankName: "Ngân hàng TMCP Sài Gòn Thương Tín" },
+    ];
+    const [demoBank] = demoBanks;
     const demoBankAccount = {
       id: "demo-bank-account-01",
       ...demoBank,
@@ -4315,18 +4330,8 @@ const server = createServer(async (request, response) => {
         totalWithdrawnMinor: 300_000,
         totalReversedMinor: 0,
       },
-      "/api/v1/wallet/banks": [demoBank],
-      "/api/v1/wallet/bank-accounts": [
-        {
-          id: "demo-bank-account-01",
-          ...demoBank,
-          accountNumberMasked: "•••• 6789",
-          accountName: "NGUYEN VAN A",
-          verificationStatus: "VERIFIED",
-          isDefault: true,
-          isActive: true,
-        },
-      ],
+      "/api/v1/wallet/banks": demoBanks,
+      "/api/v1/wallet/bank-accounts": [demoBankAccount],
       "/api/v1/wallet/withdrawal-settings": {
         enabled: true,
         minimumAmountMinor: 50_000,

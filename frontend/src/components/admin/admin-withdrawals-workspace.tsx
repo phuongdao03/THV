@@ -6,9 +6,11 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
+import { BankLogo } from "@/components/wallet/bank-logo";
 import { adminWithdrawalApi, withdrawalApi } from "@/lib/api/client";
 import type { WalletWithdrawalStatus } from "@/lib/api/types";
 import { useAuthUser } from "@/lib/auth/user-context";
+import { bankBinForName } from "@/lib/wallet/bank-search";
 import {
   payoutAttemptStatusLabel,
   withdrawalStatusLabel,
@@ -53,6 +55,11 @@ export function AdminWithdrawalsWorkspace() {
   const list = useQuery({
     queryKey: ["admin", "withdrawals", status],
     queryFn: () => adminWithdrawalApi.list(status),
+    enabled: canRead,
+  });
+  const banks = useQuery({
+    queryKey: ["wallet", "banks"],
+    queryFn: withdrawalApi.banks,
     enabled: canRead,
   });
   const withdrawalSettings = useQuery({
@@ -221,16 +228,32 @@ export function AdminWithdrawalsWorkspace() {
                             {item.providerReference}
                           </span>
                         </p>
-                        <p className="font-semibold">
-                          {item.bankNameSnapshot} · {item.accountNumberMasked}
-                        </p>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <BankLogo
+                            bankBin={bankBinForName(
+                              banks.data ?? [],
+                              item.bankNameSnapshot,
+                            )}
+                            size="sm"
+                          />
+                          <div className="min-w-0 [overflow-wrap:anywhere]">
+                            <p className="font-semibold">
+                              {item.bankNameSnapshot}
+                            </p>
+                            <p className="text-sm tabular-nums text-[var(--theme-muted)]">
+                              {item.accountNumberMasked}
+                            </p>
+                          </div>
+                        </div>
                         <p className="text-sm text-[var(--theme-muted)]">
                           {formatVnd(item.amountMinor)} · Phí{" "}
                           {formatVnd(item.feeMinor)} · Thực nhận{" "}
                           {formatVnd(item.netAmountMinor)}
                         </p>
                         <p className="text-xs text-[var(--theme-muted)]">
-                          {new Date(item.createdAt).toLocaleString("vi-VN")}
+                          <time dateTime={item.createdAt}>
+                            {new Date(item.createdAt).toLocaleString("vi-VN")}
+                          </time>
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -316,9 +339,14 @@ export function AdminWithdrawalsWorkspace() {
                     </div>
                     <div>
                       <dt className="text-[var(--theme-muted)]">Ngân hàng</dt>
-                      <dd className="mt-1 font-semibold">
-                        {detail.data.bankNameSnapshot} ·{" "}
-                        {detail.data.bankBinSnapshot}
+                      <dd className="mt-1 flex min-w-0 items-center gap-3 font-semibold">
+                        <BankLogo bankBin={detail.data.bankBinSnapshot} />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">
+                          {detail.data.bankNameSnapshot}
+                          <span className="block text-xs font-normal tabular-nums text-[var(--theme-muted)]">
+                            {detail.data.bankBinSnapshot}
+                          </span>
+                        </span>
                       </dd>
                     </div>
                     <div>
@@ -360,6 +388,8 @@ export function AdminWithdrawalsWorkspace() {
                   </p>
                   {canVerifyIdentity ? (
                     <WithdrawalVerificationPanel
+                      bankBin={detail.data.bankBinSnapshot}
+                      bankName={detail.data.bankNameSnapshot}
                       onComplete={() => void refresh()}
                       userId={detail.data.userId}
                       withdrawalId={detail.data.id}

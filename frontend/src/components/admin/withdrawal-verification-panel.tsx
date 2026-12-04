@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { BankLogo } from "@/components/wallet/bank-logo";
 import { adminWithdrawalApi } from "@/lib/api/client";
 import {
   bankVerificationStatusLabel,
@@ -14,10 +15,14 @@ const inputClass =
   "min-h-11 w-full rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-3 text-sm";
 
 export function WithdrawalVerificationPanel({
+  bankBin,
+  bankName,
   withdrawalId,
   userId,
   onComplete,
 }: {
+  bankBin: string;
+  bankName: string;
   withdrawalId: string;
   userId: string;
   onComplete: () => void;
@@ -97,7 +102,13 @@ export function WithdrawalVerificationPanel({
           verifyBank.mutate();
         }}
       >
-        <label className="grid gap-1 text-sm font-semibold">
+        <div className="flex min-w-0 items-center gap-3 sm:col-span-2">
+          <BankLogo bankBin={bankBin} size="sm" />
+          <p className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
+            {bankName}
+          </p>
+        </div>
+        <label className="grid min-w-0 gap-1 text-sm font-semibold">
           Tham chiếu xác minh tài khoản ngân hàng
           <input
             className={inputClass}

@@ -97,6 +97,7 @@ docs/specs/*
 !docs/handoffs/admin-dashboard-p0.md
 !docs/handoffs/hrm-workspace.md
 !docs/handoffs/payment-qr-and-admin-history.md
+!docs/handoffs/wallet-banking-ui.md
 !docs/handoffs/nomination-archive-media-cleanup.md
 !docs/handoffs/dossier-submission-payment-test.md
 !docs/handoffs/repository-standardization-audit.md

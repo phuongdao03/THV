@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WalletWithdrawalWorkspace } from "./wallet-withdrawal-workspace";
@@ -102,13 +108,21 @@ describe("WalletWithdrawalWorkspace", () => {
   it("requests a withdrawal from available commission and shows review status", async () => {
     renderWorkspace();
 
-    expect(await screen.findByText(/25\.000/)).toBeTruthy();
+    expect(
+      await within(
+        screen.getByRole("region", { name: "Hoa hồng có thể rút" }),
+      ).findByText(/25\.000/),
+    ).toBeTruthy();
     fireEvent.change(await screen.findByLabelText("Số tiền muốn rút (đồng)"), {
       target: { value: "20000" },
     });
-    const submit = screen.getByRole("button", { name: "Gửi yêu cầu rút" });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(submit);
+    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra yêu cầu" }));
+    const review = screen.getByRole("dialog", { name: "Kiểm tra yêu cầu rút" });
+    expect(within(review).getByText("Dự kiến thực nhận")).toBeTruthy();
+    expect(withdrawalApi.create).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(review).getByRole("button", { name: "Gửi yêu cầu rút" }),
+    );
 
     await waitFor(() =>
       expect(withdrawalApi.create).toHaveBeenCalledWith(
@@ -140,7 +154,26 @@ describe("WalletWithdrawalWorkspace", () => {
 
     expect(await screen.findByText(/chưa được mở/)).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: "Gửi yêu cầu rút" }),
+      screen.queryByRole("button", { name: "Kiểm tra yêu cầu" }),
     ).toBeNull();
+  });
+
+  it("shows loading and retry states when the bank catalog fails", async () => {
+    withdrawalApi.banks.mockRejectedValueOnce(new Error("Unavailable"));
+    renderWorkspace();
+    expect(screen.getByText("Đang tải tài khoản ngân hàng…")).toBeTruthy();
+    const bankPanel = within(
+      screen.getByRole("region", { name: "Tài khoản ngân hàng" }),
+    );
+    expect((await bankPanel.findByRole("alert")).textContent).toContain(
+      "Chưa tải được thông tin ngân hàng.",
+    );
+    fireEvent.click(bankPanel.getByRole("button", { name: "Tải lại" }));
+    await waitFor(() => expect(bankPanel.queryByRole("alert")).toBeNull());
+    expect(
+      bankPanel
+        .getByRole("button", { name: "Chọn ngân hàng" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
   });
 });

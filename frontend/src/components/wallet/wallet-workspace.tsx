@@ -13,7 +13,13 @@ import { useAuthUser } from "@/lib/auth/user-context";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";
 import { WalletWithdrawalWorkspace } from "@/components/wallet/wallet-withdrawal-workspace";
 
-import { formatVnd, walletKey } from "@/lib/wallet/summary";
+import {
+  caretAfterDigitCount,
+  formatAmountDigits,
+  formatVnd,
+  walletKey,
+} from "@/lib/wallet/summary";
+import { BankLogo } from "./bank-logo";
 export { formatVnd, walletKey } from "@/lib/wallet/summary";
 
 const topupStatusLabels = new Map([
@@ -83,7 +89,7 @@ export function WalletWorkspace({
       </p>
       <h1 className="mt-2 text-3xl font-bold">Ví của tôi</h1>
       <p className="mt-3 text-[var(--theme-muted)]">
-        Nạp tiền và thanh toán các dịch vụ trong cộng đồng.
+        Theo dõi số dư, lịch sử thu chi và hoa hồng của bạn.
       </p>
     </header>
   );
@@ -131,10 +137,46 @@ export function WalletWorkspace({
     Number.isSafeInteger(amountValue) &&
     amountValue >= 5_000;
   const isAdmin = user?.roles.includes("SUPER_ADMIN") ?? false;
+  const canSeeWithdrawals =
+    !previewData &&
+    !user?.roles.some((role) => ["SUPER_ADMIN", "MODERATOR"].includes(role));
   const currentTopup = activeTopup
     ? (data.topups.find((item) => item.id === activeTopup.id) ?? activeTopup)
     : null;
   const activeTopupPaid = currentTopup?.status === "PAID";
+  const balanceCard = (
+    <section
+      aria-label="Số dư ví"
+      className="min-w-0 rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-5 sm:p-6"
+    >
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--theme-muted)]">
+        <Wallet aria-hidden="true" className="size-4" />
+        Số dư ví thanh toán
+      </h2>
+      <p className="mt-2 text-3xl font-bold tabular-nums tracking-tight [overflow-wrap:anywhere] sm:text-4xl">
+        {formatVnd(data.balanceMinor)}
+      </p>
+      <p className="mt-4 text-sm text-[var(--theme-muted)]">
+        Số dư ví dùng để thanh toán dịch vụ trên nền tảng.
+      </p>
+      <nav aria-label="Thao tác ví" className="mt-5 flex flex-wrap gap-2">
+        {!isAdmin && !previewData ? (
+          <a
+            className="inline-flex min-h-11 items-center rounded-xl border border-[var(--theme-border)] px-3 text-sm font-semibold hover:bg-[var(--theme-elevated)]"
+            href="#topup-title"
+          >
+            Nạp tiền
+          </a>
+        ) : null}
+        <a
+          className="inline-flex min-h-11 items-center rounded-xl border border-[var(--theme-border)] px-3 text-sm font-semibold hover:bg-[var(--theme-elevated)]"
+          href="#transactions-title"
+        >
+          Lịch sử thu chi
+        </a>
+      </nav>
+    </section>
+  );
   return (
     <div className="mx-auto max-w-4xl space-y-8 pb-8">
       {header}
@@ -146,20 +188,11 @@ export function WalletWorkspace({
           Quay lại khoản cần thanh toán
         </Link>
       )}
-      <section
-        aria-label="Số dư ví"
-        className="rounded-2xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-6 sm:p-8"
-      >
-        <Wallet aria-hidden="true" className="size-6 text-primary-700" />
-        <p className="mt-5 text-[var(--theme-muted)]">Số dư khả dụng</p>
-        <p className="mt-2 break-all text-4xl font-bold">
-          {formatVnd(data.balanceMinor)}
-        </p>
-        <p className="mt-4 text-sm text-[var(--theme-muted)]">
-          Số dư ví dùng để thanh toán dịch vụ trên nền tảng.
-        </p>
-      </section>
-      {!previewData ? <WalletWithdrawalWorkspace /> : null}
+      {canSeeWithdrawals ? (
+        <WalletWithdrawalWorkspace balanceCard={balanceCard} />
+      ) : (
+        balanceCard
+      )}
       {data.provider === "mock" && (
         <p
           role="status"
@@ -189,7 +222,11 @@ export function WalletWorkspace({
         </section>
       ) : (
         <section aria-labelledby="topup-title">
-          <h2 id="topup-title" className="text-xl font-bold">
+          <h2
+            id="topup-title"
+            className="scroll-mt-24 text-xl font-bold"
+            tabIndex={-1}
+          >
             Nạp tiền vào ví
           </h2>
           <form
@@ -439,40 +476,42 @@ export function WalletWorkspace({
             {data.topups.map((item) => {
               const active =
                 item.status === "PENDING" || item.status === "PROCESSING";
+              const paidAt = item.status === "PAID" ? item.paidAt : null;
+              const showExpiry =
+                !paidAt && (active || item.status === "EXPIRED");
               const timestamp =
-                item.status === "PAID"
-                  ? item.paidAt
-                  : active || item.status === "EXPIRED"
-                    ? item.expiresAt
-                    : null;
+                paidAt ?? (showExpiry ? item.expiresAt : item.createdAt);
               return (
                 <li
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-4"
                 >
-                  <div className="min-w-0">
-                    <p className="font-semibold">
-                      {formatVnd(item.amountMinor)}
-                    </p>
-                    <p className="mt-1 flex flex-wrap gap-x-3 text-sm">
-                      <span className="font-semibold">
-                        {topupStatusLabels.get(item.status) ??
-                          "Chưa rõ trạng thái"}
-                      </span>
-                      <span className="break-all text-[var(--theme-muted)]">
-                        {item.orderCode}
-                      </span>
-                    </p>
-                    {timestamp ? (
+                  <div className="flex min-w-0 items-start gap-3">
+                    <BankLogo bankBin={item.bankBin} size="sm" />
+                    <div className="min-w-0">
+                      <p className="font-semibold tabular-nums">
+                        {formatVnd(item.amountMinor)}
+                      </p>
+                      <p className="mt-1 flex flex-wrap gap-x-3 text-sm">
+                        <span className="font-semibold">
+                          {topupStatusLabels.get(item.status) ??
+                            "Chưa rõ trạng thái"}
+                        </span>
+                        <span className="break-all text-[var(--theme-muted)]">
+                          {item.orderCode}
+                        </span>
+                      </p>
                       <p className="mt-1 text-xs text-[var(--theme-muted)]">
-                        {item.status === "PAID"
+                        {paidAt
                           ? "Ghi nhận lúc "
-                          : "Hết hạn lúc "}
+                          : showExpiry
+                            ? "Hết hạn lúc "
+                            : "Tạo lúc "}
                         <time dateTime={timestamp}>
                           {new Date(timestamp).toLocaleString("vi-VN")}
                         </time>
                       </p>
-                    ) : null}
+                    </div>
                   </div>
                   {active && (
                     <div className="flex flex-wrap gap-2">
@@ -513,7 +552,11 @@ export function WalletWorkspace({
         )}
       </section>
       <section aria-labelledby="transactions-title">
-        <h2 id="transactions-title" className="text-xl font-bold">
+        <h2
+          id="transactions-title"
+          className="scroll-mt-24 text-xl font-bold"
+          tabIndex={-1}
+        >
           Lịch sử thu chi
         </h2>
         {data.transactions.length === 0 ? (
@@ -530,11 +573,15 @@ export function WalletWorkspace({
                 <div className="min-w-0">
                   <p className="break-words font-medium">{item.description}</p>
                   <p className="mt-1 text-sm text-[var(--theme-muted)]">
-                    {new Date(item.createdAt).toLocaleString("vi-VN")} · Số dư{" "}
-                    {formatVnd(item.balanceAfter)}
+                    <time dateTime={item.createdAt}>
+                      {new Date(item.createdAt).toLocaleString("vi-VN")}
+                    </time>{" "}
+                    · Số dư {formatVnd(item.balanceAfter)}
                   </p>
                 </div>
-                <p className="break-words font-bold max-sm:tabular-nums sm:shrink-0">
+                <p
+                  className={`break-words font-bold tabular-nums sm:shrink-0 ${item.walletDelta > 0 ? "text-emerald-800 dark:text-emerald-300" : ""}`}
+                >
                   {item.walletDelta > 0 ? "+" : ""}
                   {formatVnd(item.walletDelta)}
                 </p>
@@ -545,21 +592,4 @@ export function WalletWorkspace({
       </section>
     </div>
   );
-}
-
-function formatAmountDigits(digits: string) {
-  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
-}
-
-function caretAfterDigitCount(value: string, digitCount: number) {
-  if (digitCount <= 0) return 0;
-  let seen = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    const character = value[index];
-    if (character && /\d/.test(character)) seen += 1;
-    if (seen === digitCount) {
-      return value[index + 1] === "." ? index + 2 : index + 1;
-    }
-  }
-  return value.length;
 }
