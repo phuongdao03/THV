@@ -5840,3 +5840,17 @@ index thật.
   khi chạy test, tiếp tục kiểm các tệp cập nhật cuối. Không thay thế quét lịch
   sử, kiểm tra image hoặc CI trên commit. Giữ SEC-006, QA-001 và M13 theo điều
   kiện cũ.
+
+## D224 · 31/12/2026 · SEC-006
+
+- [Delivery d0e8b493](https://github.com/phuongdao03/THV/actions/runs/52900023676)
+  lỗi Dependency security audit. Node 24.18.0 và npm 11.16.0 local.
+  ws 7.5.14 → 7.5.16 và 8.23.1 → 8.23.4, js-yaml 4.3.2 → 4.3.3.
+- Audit frontend trước và sau lần lượt 9 HIGH và 0 HIGH, 0 CRITICAL cả hai.
+  Báo cáo sau còn 4 LOW thuộc chuỗi Firebase/gRPC. Kiểm tra bằng
+  check-frontend-audit.mjs đạt. Root và contracts không có cảnh báo.
+- npm ci tách biệt, thử gửi nhận WebSocket loopback cả ba bản cài và đọc
+  ghi YAML tiếng Việt đạt. Vitest 1497/1497 (272 tệp), lint, typecheck,
+  build Next.js và Prettier hai tệp npm đạt.
+- Không dùng ví thật, không xác nhận giao dịch thật. Chờ CI trên commit sửa,
+  quét image và nghiệm thu độc lập. Không chạy workflow phát hành thủ công.

@@ -3314,3 +3314,12 @@ hồ sơ 2.0.0. Trong lúc chờ, các phần độc lập vẫn theo D04.
 - D147 local. Dùng index Git tạm để kiểm cả file mới và xóa, giữ nguyên staging
   thật cho người dùng. Kết quả local không thay D05, D06, quyết định M13 hoặc
   chữ ký QA và Ops. [E10](evidence/phase-04.md).
+
+## D224 · 31/12/2026 · SEC-006 · Vá dependency frontend
+
+- Delivery trên d0e8b493c001e4b74c0cdeea8644279bf5f98b2a dừng ở bước audit
+  của quality. Người dùng duyệt theo D06 việc vá, kiểm thử và push main.
+- Giữ hai dòng ws 7 và 8 cho các thư viện ví, cập nhật bản vá và js-yaml
+  trong overrides và lockfile. Không hạ ngưỡng audit hay đổi luồng ký.
+- APPROVED cho phạm vi trên. Cần CI trên SHA mới. Không duyệt triển khai
+  production. [E10](evidence/phase-04.md).

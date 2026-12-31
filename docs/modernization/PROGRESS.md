@@ -7,6 +7,10 @@ Chưa triển khai diện rộng hoặc phát hành.
 
 ## Phase 04 · Full Product Implementation · 31/12/2026
 
+M12 · D224. Đã đẩy d0e8b493 lên main. Delivery lỗi audit frontend.
+Bản vá đã đạt kiểm thử local, chờ kết quả Delivery trên commit sửa.
+SEC-006 còn mở, QA-001 còn chặn. M13 NO-GO. [E10](evidence/phase-04.md).
+
 M12 · D222–223, kiểm trước commit local. 25/55 DONE, 1 IN_PROGRESS, 5 REVIEW, 24
 BLOCKED. 334 đường dẫn gồm 77 tệp mới, chưa stage hay commit. Backend 1636 ca,
 Vitest 1497, Chrome 66 ca và 3 bài theo vai trò đạt. Cần chạy CI trên SHA mới,

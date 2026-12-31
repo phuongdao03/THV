@@ -1557,6 +1557,8 @@ M12 · P1 · IN_PROGRESS · Rủi ro vừa · Phụ thuộc THV2-AUD-002
   Pillow backend. [E10](evidence/phase-04.md).
 - Phase 04 — D223 kiểm tập tệp dự kiến commit và scanner bằng fixture. Thiếu CI
   trên commit, còn Pillow và quét image ứng viên. [E10](evidence/phase-04.md).
+- Phase 04 — D224 · Đã vá ws và js-yaml theo phê duyệt. Audit local không còn HIGH/CRITICAL. Chờ CI và quét image. [E10](evidence/phase-04.md).
+
 
 ## THV2-SEC-007 · Xác nhận giới hạn truy cập và lọc log
 
