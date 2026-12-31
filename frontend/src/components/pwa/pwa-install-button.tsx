@@ -59,7 +59,13 @@ function isAppleMobile() {
   );
 }
 
-export function PwaInstallButton({ className }: { className?: string }) {
+export function PwaInstallButton({
+  className,
+  prefetch,
+}: {
+  className?: string;
+  prefetch?: boolean;
+}) {
   const [installed, setInstalled] = useState(false);
   const [promptReady, setPromptReady] = useState(false);
   const [working, setWorking] = useState(false);
@@ -135,7 +141,12 @@ export function PwaInstallButton({ className }: { className?: string }) {
     );
   }
   return (
-    <Link aria-label={actionLabel} className={actionClass} href="/install">
+    <Link
+      aria-label={actionLabel}
+      className={actionClass}
+      href="/install"
+      prefetch={prefetch}
+    >
       {content}
     </Link>
   );

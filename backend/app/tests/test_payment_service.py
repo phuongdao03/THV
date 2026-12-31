@@ -122,16 +122,19 @@ class CancelRaceGateway(MockPaymentGateway):
 async def _service(
     issue_queue: list[UUID] | None = None,
     gateway: MockPaymentGateway | None = None,
+    *,
+    engine: AsyncEngine | None = None,
 ) -> tuple[
     PaymentService,
     async_sessionmaker[AsyncSession],
     AsyncEngine,
     AuthPrincipal,
 ]:
-    engine = create_async_engine("sqlite+aiosqlite://")
+    if engine is None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
     user = User(
         id=UUID("60fe624c-6706-4f3a-97fb-0d12f1a33db2"),
         email="owner@cnsgroup.vn",
@@ -144,7 +147,6 @@ async def _service(
         password_hash="not-used",
         status=UserStatus.ACTIVE,
     )
-    admin_role = Role(id=uuid4(), code="SUPER_ADMIN")
     category = Category(id=uuid4(), code="PAYABLE", name="Payable")
     dossier = Dossier(
         id=DOSSIER_ID,
@@ -155,6 +157,12 @@ async def _service(
     )
     dossier._set_status_from_workflow(DossierStatus.APPROVED)
     async with sessions() as session:
+        # Alembic seeds this role, while a fresh ORM-only schema has no roles.
+        admin_role = await session.scalar(
+            select(Role).where(Role.code == "SUPER_ADMIN")
+        )
+        if admin_role is None:
+            admin_role = Role(id=uuid4(), code="SUPER_ADMIN")
         session.add_all(
             [
                 user,
@@ -247,6 +255,7 @@ def _webhook(
     *,
     amount_minor: int = 1_000_000,
     event_id: str = "evt-paid-1",
+    provider_order_id: str = "mock-provider-order",
     event_type: str = "payment.paid",
     order_code: str | None = None,
 ) -> tuple[bytes, str, int]:
@@ -254,7 +263,7 @@ def _webhook(
     payload = {
         "event_id": event_id,
         "event_type": event_type,
-        "provider_order_id": "mock-provider-order",
+        "provider_order_id": provider_order_id,
         "amount_minor": amount_minor,
         "currency": "VND",
     }
@@ -799,6 +808,16 @@ def test_paid_webhook_is_atomic_and_duplicate_is_idempotent() -> None:
             timestamp=timestamp,
         )
 
+        for replay, expected_error in (
+            (_webhook(amount_minor=999), PaymentAmountMismatchError),
+            (_webhook(order_code="999999"), PaymentAmountMismatchError),
+            (_webhook(provider_order_id="other-provider-order"), PaymentConflictError),
+        ):
+            raw, signed, stamp = replay
+            with pytest.raises(expected_error):
+                await service.process_webhook(
+                    raw_body=raw, signature=signed, timestamp=stamp
+                )
         assert paid.id == duplicate.id == order.id
         assert paid.status is PaymentStatus.PAID
         assert issue_queue == [DOSSIER_ID]

@@ -3,7 +3,7 @@ import { AdminAttendanceWorkspace } from "@/components/hr/admin-attendance-works
 
 export default function AdminAttendancePage() {
   return (
-    <RoleGate allowed={["SUPER_ADMIN"]} permissions={["hr.attendance.read"]}>
+    <RoleGate allowed={["SUPER_ADMIN"]}>
       <AdminAttendanceWorkspace />
     </RoleGate>
   );

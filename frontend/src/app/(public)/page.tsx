@@ -11,17 +11,13 @@ import {
 import Link from "next/link";
 import Image from "next/image";
 
-import {
-  HomeClosingAccountCta,
-  HomeHeroAccountActions,
-  HomeHeroPurposeMessage,
-} from "@/components/public/home-account-experience";
+import { HomeClosingAccountCta } from "@/components/public/home-account-experience";
 import { FeaturedAssets } from "@/components/public/featured-assets";
 import {
   InstitutionContent,
   ProposalSection,
 } from "@/components/public/institution-content";
-import { HeritageSymbols } from "@/components/public/heritage-symbols";
+import { HomeDiscovery } from "@/components/public/home-discovery";
 import { MissionContent } from "@/components/public/mission-content";
 import { isPreviewRelease } from "@/lib/release-mode";
 
@@ -82,133 +78,7 @@ export default function HomePage() {
   const preview = isPreviewRelease();
   return (
     <div className="public-home home-editorial">
-      <section
-        className="registry-hero relative border-b border-white/10"
-        id="gioi-thieu"
-      >
-        <Image
-          className="home-intro__drum"
-          alt=""
-          aria-hidden="true"
-          src="/assets/brand/trong-dong.png"
-          width={640}
-          height={640}
-          sizes="320px"
-          loading="lazy"
-        />
-        <div className="registry-hero-glow" aria-hidden="true" />
-        <div className="registry-hero__layout mx-auto max-w-[100rem] px-4 py-8 sm:px-6 sm:py-14 lg:min-h-[calc(100dvh-4.5rem)] lg:px-8 lg:py-16 xl:px-14">
-          <div className="registry-hero__intro relative z-10 max-w-[44rem] lg:pt-8">
-            <h1 className="mt-7 text-3xl font-semibold leading-tight tracking-[-0.04em] text-balance sm:mt-10 sm:text-4xl">
-              Suy tôn trí tuệ.{" "}
-              <span className="text-gold-300">Lưu truyền di sản.</span>
-            </h1>
-            <HomeHeroPurposeMessage />
-            <p className="registry-hero__copy--desktop mt-5 max-w-[41rem] text-[0.95rem] leading-7 text-slate-300 sm:mt-8 sm:text-lg sm:leading-8">
-              Tinh Hoa Việt giới thiệu những giá trị tiêu biểu của con người, tổ
-              chức, tri thức, văn hóa và sáng tạo Việt Nam qua hồ sơ có căn cứ.
-              <span className="home-intro__extended">
-                {" "}
-                Tại đây, công chúng có thể khám phá đề cử, theo dõi trạng thái
-                xác lập và đối chiếu thông tin được công bố.
-              </span>
-            </p>
-          </div>
-          <div className="registry-visual registry-visual--heritage relative min-w-0 self-stretch lg:-mr-14">
-            <HeritageSymbols />
-          </div>
-          <div className="registry-hero__actions relative z-10 max-w-[44rem] lg:pb-8">
-            <form
-              action="/works"
-              aria-label="Tra cứu đề cử"
-              className="home-quick-search"
-              role="search"
-            >
-              <label className="sr-only" htmlFor="home-quick-search">
-                Tìm theo tên, câu chuyện hoặc lĩnh vực
-              </label>
-              <input
-                id="home-quick-search"
-                name="query"
-                placeholder="Tìm kiếm đề cử"
-                type="search"
-              />
-              <button type="submit">
-                <Search aria-hidden="true" className="size-4" />
-                Tìm
-              </button>
-            </form>
-            <div className="registry-hero__action-row">
-              <HomeHeroAccountActions preview={preview} />
-              <Link
-                className="registry-hero__discover registry-button registry-button-secondary"
-                href="/works"
-              >
-                Khám phá đề cử
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-              <Link className="registry-hero__document-link" href="/process">
-                Xem quy trình
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-              <Link
-                className="registry-hero__document-link"
-                href="#van-ban-thanh-lap"
-              >
-                Xem văn bản thành lập
-                <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </div>
-            <form
-              action="/works"
-              aria-label="Tra cứu đề cử từ phần giới thiệu"
-              className="registry-hero__desktop-search registry-search mt-6"
-              role="search"
-            >
-              <Search
-                aria-hidden="true"
-                className="size-5 shrink-0 text-slate-500"
-              />
-              <label className="sr-only" htmlFor="registry-hero-search-input">
-                Tìm theo tên, câu chuyện hoặc lĩnh vực
-              </label>
-              <input
-                id="registry-hero-search-input"
-                name="query"
-                placeholder="Tìm kiếm đề cử"
-              />
-              <button type="submit">Tra cứu</button>
-            </form>
-            <dl className="registry-hero__summary mt-8 grid grid-cols-3 border-t border-white/15 pt-6 text-sm">
-              {[
-                ["Đề cử", "Theo tiêu chí"],
-                ["Xác lập", "Theo quyết định"],
-                ["Tra cứu", "Có thể đối chiếu"],
-              ].map(([term, detail]) => (
-                <div
-                  className="border-l border-white/20 px-4 first:border-l-0 first:pl-0"
-                  key={term}
-                >
-                  <dt className="text-xs text-slate-500">{term}</dt>
-                  <dd className="mt-1 font-semibold text-slate-200">
-                    {detail}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div className="registry-hero__provenance">
-            <span className="registry-hero__provenance-label">
-              Thông tin thành lập
-            </span>
-            <p className="registry-hero__organization">
-              Trung tâm Xác lập Tinh Hoa Việt trực thuộc Viện Những Vấn đề Phát
-              triển (VIDS), được thành lập theo Quyết định số 55 ngày
-              02/01/2026.
-            </p>
-          </div>
-        </div>
-      </section>
+      <HomeDiscovery preview={preview} />
 
       <InstitutionContent />
       <MissionContent />

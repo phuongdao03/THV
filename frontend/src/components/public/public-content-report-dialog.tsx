@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, publicApi } from "@/lib/api/client";
-import type { ContentReportReason, PublicWorkDetail } from "@/lib/api/types";
+import type { ContentReportReason } from "@/lib/api/types";
 
 const reasons: Array<{ value: ContentReportReason; label: string }> = [
   { value: "COPYRIGHT", label: "Vi phạm bản quyền" },
@@ -16,10 +16,12 @@ const reasons: Array<{ value: ContentReportReason; label: string }> = [
 ];
 
 export function PublicContentReportDialog({
-  detail,
+  workId,
+  title,
   onClose,
 }: {
-  detail: PublicWorkDetail;
+  workId: string;
+  title?: string;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -28,14 +30,16 @@ export function PublicContentReportDialog({
   const [email, setEmail] = useState("");
   const submit = useMutation({
     mutationFn: () =>
-      publicApi.reportWork(detail.id, {
+      publicApi.reportWork(workId, {
         reason,
         description: description.trim() || null,
         reporterEmail: email.trim() || null,
       }),
   });
 
+  const visible = title !== undefined;
   useEffect(() => {
+    if (!visible) return;
     const previous = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
     const escape = (event: KeyboardEvent) => {
@@ -46,7 +50,9 @@ export function PublicContentReportDialog({
       document.removeEventListener("keydown", escape);
       previous?.focus();
     };
-  }, [onClose]);
+  }, [onClose, visible]);
+
+  if (!visible) return null;
 
   return (
     <div
@@ -68,7 +74,7 @@ export function PublicContentReportDialog({
               Báo cáo nội dung
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-400">
-              Báo cáo “{detail.title}” sẽ được chuyển tới đội ngũ kiểm duyệt.
+              Báo cáo “{title}” sẽ được chuyển tới đội ngũ kiểm duyệt.
             </p>
           </div>
           <button

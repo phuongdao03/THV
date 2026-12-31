@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AuthCard, AuthLink } from "@/components/auth/auth-card";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
+import { emailDestination } from "@/lib/auth/safe-destination";
 import { firebaseConfigured, getFirebaseAuth } from "@/lib/firebase/client";
 
 type EmailActionMode = "verifyEmail" | "recoverEmail" | "verifyAndChangeEmail";
@@ -19,7 +20,9 @@ function isEmailActionMode(value: string): value is EmailActionMode {
 export function FirebaseEmailAction({
   mode,
   oobCode,
+  next,
 }: {
+  next?: string;
   mode: string;
   oobCode: string;
 }) {
@@ -57,6 +60,11 @@ export function FirebaseEmailAction({
     return <ResetPasswordForm oobCode={oobCode} />;
   }
 
+  const destination =
+    mode === "verifyEmail" ? emailDestination(next) : undefined;
+  const loginHref = destination
+    ? `/login?next=${encodeURIComponent(destination)}`
+    : "/login";
   const supported = isEmailActionMode(mode) && Boolean(oobCode);
   const title =
     mode === "recoverEmail"
@@ -68,7 +76,7 @@ export function FirebaseEmailAction({
   return (
     <AuthCard
       description="Hoàn tất yêu cầu bảo mật cho tài khoản Đề cử Tinh Hoa Việt."
-      footer={<AuthLink href="/login">Đến trang đăng nhập</AuthLink>}
+      footer={<AuthLink href={loginHref}>Đến trang đăng nhập</AuthLink>}
       title={title}
     >
       {!supported || state === "error" ? (

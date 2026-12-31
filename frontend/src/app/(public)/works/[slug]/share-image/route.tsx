@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
-import { loadPublicWork } from "@/lib/api/public-work-server";
+import { fetchPublicWork, loadPublicWork } from "@/lib/api/public-work-server";
 import { resolveServerApiBaseUrl } from "@/lib/api/server-base-url";
 
 const responseHeaders = {
@@ -10,50 +10,88 @@ const responseHeaders = {
   "X-Content-Type-Options": "nosniff",
 };
 
+function unavailable() {
+  return new Response(null, { status: 404, headers: responseHeaders });
+}
+
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ slug: string }> },
 ) {
-  const result = await loadPublicWork((await params).slug);
-  if (result.kind !== "detail") return new Response(null, { status: 404 });
-  const work = result.detail;
-  const cover = work.media.find(
+  const { slug } = await params;
+  const result = await loadPublicWork(slug);
+  if (result.kind !== "detail") return unavailable();
+  const initial = result.detail;
+  let image: Response | undefined;
+  const cover = initial.media.find(
     (item) =>
       item.isThumbnail && (item.kind === "IMAGE" || item.kind === "VIDEO"),
   );
   if (
     cover &&
-    /^[0-9a-f-]{36}$/i.test(work.id) &&
+    /^[0-9a-f-]{36}$/i.test(initial.id) &&
     /^[0-9a-f-]{36}$/i.test(cover.id)
   ) {
     try {
-      const image = await fetch(
-        `${resolveServerApiBaseUrl()}/api/v1/public/works/${work.id}/media/${cover.id}?${cover.kind === "IMAGE" ? "cover=true" : "poster=true"}`,
+      const candidate = await fetch(
+        `${resolveServerApiBaseUrl()}/api/v1/public/works/${initial.id}/media/${cover.id}?${cover.kind === "IMAGE" ? "cover=true" : "poster=true"}`,
         {
           cache: "no-store",
           redirect: "error",
           signal: AbortSignal.timeout(3000),
         },
       );
-      const type = image.headers.get("content-type");
+      const type = candidate.headers.get("content-type");
       if (
-        image.ok &&
-        image.body &&
+        candidate.ok &&
+        candidate.body &&
         /^(image\/(jpeg|png|webp))$/i.test(type ?? "")
       ) {
-        return new Response(image.body, {
-          headers: { ...responseHeaders, "Content-Type": type! },
-        });
+        image = candidate;
+      } else {
+        await candidate.body?.cancel();
       }
     } catch {
       // A missing or unavailable derivative uses the branded cover.
     }
   }
-  const emblem = await readFile(
-    join(process.cwd(), "public/assets/brand/thv-brand-emblem.png"),
-  )
-    .then((data) => `data:image/png;base64,${data.toString("base64")}`)
-    .catch(() => null);
+  const emblem = image
+    ? null
+    : await readFile(
+        join(process.cwd(), "public/assets/brand/thv-brand-emblem.png"),
+      )
+        .then((data) => `data:image/png;base64,${data.toString("base64")}`)
+        .catch(() => null);
+  // A cover request may outlive publication or return 404 after withdrawal.
+  // Both the stream and the branded fallback need a fresh detail read.
+  const latest = await fetchPublicWork(slug);
+  if (
+    latest.kind !== "detail" ||
+    latest.detail.id !== initial.id ||
+    latest.detail.visibility !== initial.visibility
+  ) {
+    await image?.body?.cancel();
+    return unavailable();
+  }
+  const work = latest.detail;
+  if (image) {
+    if (
+      !cover ||
+      !work.media.some(
+        (item) =>
+          item.isThumbnail && item.id === cover.id && item.kind === cover.kind,
+      )
+    ) {
+      await image.body?.cancel();
+      return unavailable();
+    }
+    return new Response(image.body, {
+      headers: {
+        ...responseHeaders,
+        "Content-Type": image.headers.get("content-type")!,
+      },
+    });
+  }
   return new ImageResponse(
     (
       <div

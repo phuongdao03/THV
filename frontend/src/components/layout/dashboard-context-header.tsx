@@ -28,6 +28,8 @@ const pageTitles: Record<string, string> = {
   "/membership": "Thẻ thành viên",
   "/wallet": "Ví của tôi",
   "/activity": "Hoạt động gần đây",
+  "/help": "Hướng dẫn",
+  "/events": "Sự kiện",
   "/certificates": "Bằng xác lập",
   "/dossiers": "Hồ sơ của tôi",
   "/notifications": "Thông báo",
@@ -75,6 +77,13 @@ export function DashboardContextHeader({
 }) {
   const pathname = usePathname();
   const title = resolveTitle(pathname);
+  // The guide and events screens provide their own content heading.
+  const ContextTitle =
+    pathname === "/help" ||
+    pathname.startsWith("/help/") ||
+    pathname === "/events"
+      ? "p"
+      : "h1";
   const profile = useQuery({
     queryKey: ["profile"],
     queryFn: profileApi.get,
@@ -99,9 +108,9 @@ export function DashboardContextHeader({
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--theme-muted)]">
           Đề cử Tinh Hoa Việt
         </p>
-        <h1 className="truncate text-lg font-semibold text-[var(--theme-ink)]">
+        <ContextTitle className="truncate text-lg font-semibold text-[var(--theme-ink)]">
           {title}
-        </h1>
+        </ContextTitle>
       </div>
 
       <div className="dashboard-context-header__actions flex shrink-0 items-center gap-2">
@@ -123,9 +132,12 @@ export function DashboardContextHeader({
             strokeWidth={1.75}
           />
         </button>
-        <PwaInstallButton className="dashboard-context-header__install" />
+        <PwaInstallButton
+          prefetch={false}
+          className="dashboard-context-header__install"
+        />
         {user ? (
-          <div className="hidden max-w-64 items-center gap-2 md:flex">
+          <div className="dashboard-context-header__identity hidden max-w-64 items-center gap-2 md:flex">
             <MembershipAccountAvatar
               displayName={identity.displayName}
               size={44}

@@ -44,6 +44,14 @@ class SearchRepositoryPort(Protocol):
         page_size: int,
     ) -> Awaitable[SearchPage]: ...
 
+    def page_is_visible(
+        self, page: SearchPage, filters: SearchFilters
+    ) -> Awaitable[bool]: ...
+
+    def visible_suggestions(
+        self, suggestions: tuple[AutocompleteSuggestion, ...]
+    ) -> Awaitable[tuple[AutocompleteSuggestion, ...]]: ...
+
     def facets(
         self,
         query: NormalizedSearchQuery,
@@ -183,6 +191,20 @@ class PublicSearchService:
                 result_count=len(page.items),
                 duration_ms=duration_ms,
             )
+        # Cache release and event recording may both yield after the first read.
+        if self._result_cache is not None and page.items:
+            try:
+                if not await self._repository.page_is_visible(page, filters):
+                    # Refill the page and recompute its cursor using the original query.
+                    page = await self._repository.search(
+                        normalized,
+                        filters=filters,
+                        sort=resolved_sort,
+                        cursor=cursor,
+                        page_size=page_size,
+                    )
+            except SQLAlchemyError as error:
+                raise SearchIndexUnavailableError() from error
         return SearchResult(page=page, duration_ms=duration_ms)
 
     async def _get_cached_page(self, key: str) -> SearchPage | None:
@@ -312,19 +334,19 @@ class PublicSearchService:
         if not 1 <= limit <= 12:
             raise SearchQueryInvalidError("invalid_autocomplete_limit", limit=12)
         cache_key = normalized.unaccented
-        if self._autocomplete_cache is not None:
-            cached = await self._autocomplete_cache.get(cache_key)
-            if cached is not None:
-                return cached
+        cache = self._autocomplete_cache
+        suggestions = await cache.get(cache_key) if cache is not None else None
         try:
-            suggestions = await self._repository.autocomplete(
-                normalized,
-                limit=limit,
-            )
+            if suggestions is None:
+                suggestions = await self._repository.autocomplete(
+                    normalized, limit=limit
+                )
+                if cache is not None:
+                    await cache.set(cache_key, suggestions)
+            if cache is not None and suggestions:
+                suggestions = await self._repository.visible_suggestions(suggestions)
         except SQLAlchemyError as error:
             raise SearchIndexUnavailableError() from error
-        if self._autocomplete_cache is not None:
-            await self._autocomplete_cache.set(cache_key, suggestions)
         return suggestions
 
     @staticmethod

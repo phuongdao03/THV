@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { Fragment, type FormEvent, useState } from "react";
+import { Fragment, type FormEvent, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -22,6 +22,7 @@ import { useAuthUser } from "@/lib/auth/user-context";
 import { AttendanceLocationExceptionPanel } from "@/components/hr/attendance-location-exception-panel";
 import { AdminAttendanceLocationEvidence } from "@/components/hr/admin-attendance-location-evidence";
 import { HrReportDownload } from "@/components/hr/hr-report-download";
+import { HrPagination } from "./hr-pagination";
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
 
 const fieldClass =
@@ -110,6 +111,7 @@ function apiMessage(error: unknown) {
 export function AdminAttendanceWorkspace() {
   const user = useAuthUser();
   const queryClient = useQueryClient();
+  const listRef = useRef<HTMLElement>(null);
   const [page, setPage] = useState(1);
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
@@ -177,11 +179,6 @@ export function AdminAttendanceWorkspace() {
     },
   });
   const rows = attendance.data?.data ?? [];
-  const pageCount = Math.max(
-    1,
-    Math.ceil((attendance.data?.meta.total ?? 0) / 100),
-  );
-
   function submitFilters(event: FormEvent) {
     event.preventDefault();
     setPage(1);
@@ -369,7 +366,10 @@ export function AdminAttendanceWorkspace() {
       ) : null}
 
       <section
-        className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white"
+        ref={listRef}
+        tabIndex={0}
+        aria-busy={attendance.isPending}
+        className="scroll-mt-24 overflow-x-auto rounded-2xl border border-neutral-200 bg-white"
         aria-labelledby="attendance-list-title"
       >
         <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-5 py-3">
@@ -535,31 +535,13 @@ export function AdminAttendanceWorkspace() {
             ))}
           </tbody>
         </table>
-        {attendance.isSuccess && pageCount > 1 ? (
-          <nav
-            aria-label="Chuyển trang lịch sử chấm công"
-            className="flex items-center justify-end gap-3 border-t border-neutral-200 px-5 py-4"
-          >
-            <button
-              className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={page === 1}
-              onClick={() => setPage((current) => current - 1)}
-              type="button"
-            >
-              Trang trước
-            </button>
-            <span className="text-sm text-neutral-600">
-              Trang {page} / {pageCount}
-            </span>
-            <button
-              className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={page >= pageCount}
-              onClick={() => setPage((current) => current + 1)}
-              type="button"
-            >
-              Trang sau
-            </button>
-          </nav>
+        {attendance.isSuccess ? (
+          <HrPagination
+            label="Chuyển trang lịch sử chấm công"
+            listRef={listRef}
+            meta={attendance.data.meta}
+            onPageChange={setPage}
+          />
         ) : null}
       </section>
       <AttendanceLocationExceptionPanel />

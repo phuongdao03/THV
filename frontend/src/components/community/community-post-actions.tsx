@@ -59,11 +59,10 @@ export function CommunityPostActions({
       updatePostCaches(queryClient, post, viewerKey, {
         viewerHasBookmarked: result.isBookmarked,
       });
-      if (!result.isBookmarked) {
-        void queryClient.invalidateQueries({
-          queryKey: ["community", "bookmarks"],
-        });
-      }
+      void queryClient.invalidateQueries({
+        queryKey: ["community", "bookmarks"],
+        predicate: ({ queryKey }) => queryKey[3] === viewerKey,
+      });
     },
   });
 

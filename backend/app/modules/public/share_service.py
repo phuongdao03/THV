@@ -110,6 +110,8 @@ class PublicQrCodeService:
         )
         parsed = urlsplit(canonical)
         token = await self._share_links.token_for_work(detail.id)
+        if not await self._share_links.is_current(token, detail.id):
+            return None
         payload = urlunsplit(
             (parsed.scheme, parsed.netloc, f"/r/{quote(token, safe='-._~')}", "", "")
         )

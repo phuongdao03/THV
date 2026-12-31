@@ -170,3 +170,120 @@ for (const { tier, label, cardLabel } of tiers) {
     ).toHaveAttribute("href", "/membership");
   });
 }
+
+test("renewal waits for a fresh quote when a voucher expires", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies(
+    ["access", "refresh", "csrf", "e2e_persona"].map((name) => ({
+      name: "cns_" + name,
+      value: name === "e2e_persona" ? "applicant" : "e2e-" + name,
+      domain: "127.0.0.1",
+      path: "/",
+    })),
+  );
+  const plan = {
+    id: "plan-1",
+    tier: "COMPANION",
+    name: "Thẻ Đồng hành",
+    amountMinor: 50000,
+    durationDays: 30,
+    active: true,
+  };
+  const envelope = (data: unknown) => ({
+    success: true,
+    data,
+    meta: { requestId: "renewal" },
+  });
+  await page.route("**/api/v1/memberships/me", (route) =>
+    route.fulfill({
+      json: envelope({
+        tier: plan.tier,
+        status: "ACTIVE",
+        memberNumber: "THV-FIXTURE",
+        expiresAt: "2030-01-01T00:00:00Z",
+        plans: [plan],
+        purchases: [],
+      }),
+    }),
+  );
+  await page.route("**/api/v1/checkout-vouchers/quote", (route) =>
+    route.fulfill({
+      json: envelope({
+        vouchers: [
+          {
+            voucherId: "test",
+            title: "Ưu đãi",
+            discountVnd: 10000,
+            payableVnd: 40000,
+          },
+        ],
+      }),
+    }),
+  );
+  let selections = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/api/v1/memberships/plans/plan-1/quote",
+    async (route) => {
+      const { renewalOptIn, voucherId } = route.request().postDataJSON();
+      expect(renewalOptIn).toBe(true);
+      if (voucherId && ++selections === 2) {
+        await pending;
+        return route.fulfill({
+          status: 409,
+          json: {
+            success: false,
+            error: { code: "VOUCHER_EXPIRED", message: "Ưu đãi đã hết hạn." },
+          },
+        });
+      }
+      return route.fulfill({
+        json: envelope({
+          planId: plan.id,
+          kind: "RENEWAL",
+          listPriceMinor: 50000,
+          creditMinor: 0,
+          amountDueMinor: voucherId ? 40000 : 50000,
+          approvalRequired: false,
+          durationDays: 30,
+          expiresAt: "2030-01-31T00:00:00Z",
+        }),
+      });
+    },
+  );
+  const purchases: unknown[] = [];
+  await page.route("**/api/v1/memberships/plans/plan-1/purchases", (route) => {
+    purchases.push(route.request().postDataJSON());
+    return route.abort();
+  });
+  await page.goto("/membership");
+  await page.getByRole("button", { name: "Gia hạn bằng ví" }).click();
+  const dialog = page.getByRole("dialog", { name: "Xác nhận đăng ký thẻ" });
+  const select = dialog.getByLabel("Chọn ưu đãi thanh toán");
+  const confirm = dialog.getByRole("button", { name: "Thanh toán bằng ví" });
+  await expect(confirm).toBeEnabled();
+  await select.selectOption("test");
+  await expect(dialog.getByText(/^40\.000/)).toBeVisible();
+  await select.selectOption("");
+  await expect(confirm).toBeEnabled();
+  await select.selectOption("test");
+  try {
+    await expect(dialog.getByText(/Đang tính báo giá/)).toBeVisible();
+    await expect(confirm).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(
+    dialog.getByRole("button", { name: "Thử lại báo giá" }),
+  ).toBeVisible();
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByText(/^40\.000/)).toHaveCount(0);
+  await select.selectOption("");
+  await expect(confirm).toBeEnabled();
+  expect(purchases).toHaveLength(0);
+});

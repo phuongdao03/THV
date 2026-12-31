@@ -3,7 +3,7 @@ import Link from "next/link";
 
 export default function PublicWorkNotFound() {
   return (
-    <main className="public-status-layout">
+    <div className="public-status-layout">
       <section
         aria-labelledby="work-not-found-title"
         className="public-status-panel"
@@ -36,6 +36,6 @@ export default function PublicWorkNotFound() {
           Tra cứu bằng xác lập
         </Link>
       </section>
-    </main>
+    </div>
   );
 }

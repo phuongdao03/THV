@@ -25,10 +25,12 @@ const publishedDateFormatter = new Intl.DateTimeFormat("vi-VN", {
 });
 
 export function PublicWorkCard({
+  coverSizes,
   position,
   source,
   work,
 }: {
+  coverSizes?: string;
   position: number;
   source: "featured" | "list";
   work: PublicCatalogWork;
@@ -86,9 +88,10 @@ export function PublicWorkCard({
               onError={() => setFailedUrl(imageUrl)}
               onLoad={() => setLoadedUrl(imageUrl)}
               sizes={
-                isLead
+                coverSizes ??
+                (isLead
                   ? "(max-width: 768px) 100vw, (max-width: 1280px) 80vw, 60vw"
-                  : "(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+                  : "(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw")
               }
               src={imageUrl}
               unoptimized={
@@ -114,21 +117,23 @@ export function PublicWorkCard({
               </span>
             </span>
           ) : null}
-          <span className="catalog-work-card__category">
-            {work.categoryName}
-          </span>
-          {work.isHistorical ? (
-            <span className="absolute left-3 top-3 rounded-full border border-white/20 bg-black/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-sm">
-              Hồ sơ lịch sử
-              {work.historicalYear ? ` · ${work.historicalYear}` : ""}
+          {hasImage ? (
+            <span className="catalog-work-card__category">
+              {work.categoryName}
             </span>
           ) : null}
         </div>
 
         <div className="catalog-work-card__body">
-          <div className="catalog-work-card__meta">
+          <div className="catalog-work-card__meta flex-wrap">
             {source === "featured" ? (
               <span className="catalog-work-card__kicker">Đề cử nổi bật</span>
+            ) : null}
+            {work.isHistorical ? (
+              <span className="font-semibold">
+                Hồ sơ lịch sử
+                {work.historicalYear ? ` · ${work.historicalYear}` : ""}
+              </span>
             ) : null}
             <time dateTime={work.publishedAt}>{published}</time>
           </div>

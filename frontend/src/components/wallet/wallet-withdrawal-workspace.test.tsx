@@ -30,13 +30,11 @@ vi.mock("@/lib/auth/user-context", () => ({
   useAuthUser: () => ({ id: "user-1", roles: ["USER"] }),
 }));
 
-function renderWorkspace() {
+function renderWorkspace(
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <WalletWithdrawalWorkspace />
     </QueryClientProvider>,
   );
@@ -135,6 +133,46 @@ describe("WalletWithdrawalWorkspace", () => {
     expect(
       screen.getAllByText(/không tự động chuyển tiền/).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("reuses the request key when the same amount is retyped after a timeout", async () => {
+    withdrawalApi.create.mockRejectedValueOnce(new Error("timeout"));
+    renderWorkspace();
+    const input = await screen.findByLabelText("Số tiền muốn rút (đồng)");
+    const review = screen.getByRole("button", { name: "Kiểm tra yêu cầu" });
+    fireEvent.change(input, { target: { value: "20000" } });
+    fireEvent.click(review);
+    const send = screen.getByRole("button", { name: "Gửi yêu cầu rút" });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    await screen.findByText(/Kiểm tra trạng thái trong lịch sử/);
+    expect(withdrawalApi.create).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.change(input, { target: { value: "20000" } });
+    fireEvent.click(review);
+    fireEvent.click(screen.getByRole("button", { name: "Gửi yêu cầu rút" }));
+    await screen.findByText(/Chờ xét duyệt/);
+    expect(withdrawalApi.create).toHaveBeenCalledTimes(2);
+    expect(withdrawalApi.create.mock.calls[1]).toEqual(
+      withdrawalApi.create.mock.calls[0],
+    );
+  });
+
+  it("blocks confirmation when the receiving account disappears during review", async () => {
+    const client = new QueryClient();
+    renderWorkspace(client);
+    fireEvent.change(await screen.findByLabelText("Số tiền muốn rút (đồng)"), {
+      target: { value: "20000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra yêu cầu" }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/6789/)).toBeTruthy();
+    client.setQueryData(["wallet", "bank-accounts", "user-1"], []);
+    await dialog.findByText(/Tài khoản nhận tiền đã thay đổi/);
+    const send = dialog.getByRole("button", { name: "Gửi yêu cầu rút" });
+    expect(send.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(send);
+    expect(withdrawalApi.create).not.toHaveBeenCalled();
   });
 
   it("does not allow requests while withdrawals are disabled", async () => {

@@ -42,6 +42,32 @@ function salary(value: string | null) {
   }).format(Number(value));
 }
 
+function affectedByEmployeeMove(
+  key: readonly unknown[],
+  departments: Set<string>,
+) {
+  const [domain, resource] = key;
+  if (domain !== "hr") return false;
+  switch (resource) {
+    case "departments":
+    case "dashboard-summary":
+      return true;
+    case "department-overview":
+    case "department-employees":
+      return departments.has(String(key[2]));
+    case "employees":
+    case "admin-leave-requests":
+    case "admin-overtime-requests":
+    case "admin-attendance": {
+      // Attendance places the page number before search and department.
+      const filter = resource === "admin-attendance" ? key[4] : key[3];
+      return !filter || departments.has(String(filter));
+    }
+    default:
+      return false;
+  }
+}
+
 export function EmployeeWorkspace({
   embedded = false,
   initialAccountSearch = "",
@@ -163,10 +189,9 @@ export function EmployeeWorkspace({
     },
   });
   const updateEmployee = useMutation({
-    mutationFn: () => {
-      if (!editing) throw new Error("Missing employee edit target");
-      return hrEmployeeApi.update(editing.id, {
-        ...(editing.userId
+    mutationFn: (previous: Employee) => {
+      return hrEmployeeApi.update(previous.id, {
+        ...(previous.userId
           ? {}
           : { userId: editForm.userId || null, email: editForm.email }),
         departmentId: editForm.departmentId,
@@ -176,8 +201,20 @@ export function EmployeeWorkspace({
         baseSalary: parseVndInput(editForm.baseSalary) || null,
       });
     },
-    onSuccess: () => {
+    onSuccess: (saved, previous) => {
       setEditing(null);
+      if (
+        saved.departmentId !== previous.departmentId ||
+        saved.employmentStatus !== previous.employmentStatus
+      ) {
+        const scope = new Set([previous.departmentId, saved.departmentId]);
+        const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) =>
+          affectedByEmployeeMove(queryKey, scope);
+        // Reopening a department must not show its previous roster while fetching.
+        queryClient.removeQueries({ predicate, type: "inactive" });
+        void queryClient.invalidateQueries({ predicate, type: "active" });
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ["hr", "employees"] });
     },
   });
@@ -638,7 +675,7 @@ export function EmployeeWorkspace({
                 "Xác nhận thay đổi trạng thái làm việc của nhân viên?",
               )
             )
-              updateEmployee.mutate();
+              updateEmployee.mutate(editing);
           }}
         >
           {!editing.userId ? (

@@ -78,6 +78,7 @@ export function CompleteProfileForm({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [saved, setSaved] = useState(false);
   const [submitError, setSubmitError] = useState<string>();
   const [availability, setAvailability] = useState<{
     username: string;
@@ -124,6 +125,7 @@ export function CompleteProfileForm({
     : destination;
 
   useEffect(() => {
+    if (saved) return;
     if (!user && !userQuery.isPending && !userQuery.isFetching) {
       router.replace(
         `/login?next=${encodeURIComponent(`/complete-profile?next=${encodeURIComponent(safeDestination)}`)}`,
@@ -133,6 +135,7 @@ export function CompleteProfileForm({
     if (user && !user.accountSetup?.required) router.replace(safeDestination);
   }, [
     router,
+    saved,
     safeDestination,
     user,
     userQuery.isFetching,
@@ -177,6 +180,7 @@ export function CompleteProfileForm({
           : {}),
         ...(passwordRequired ? { password: values.password } : {}),
       });
+      setSaved(true);
       queryClient.setQueryData(["auth", "me"], updated);
       broadcastAuthSessionChange();
       router.replace(safeDestination);
@@ -190,12 +194,14 @@ export function CompleteProfileForm({
     }
   });
 
-  if (!user || !user.accountSetup?.required) {
+  if (saved || !user || !user.accountSetup?.required) {
     return (
       <div className="grid min-h-[55vh] place-items-center" role="status">
         <span className="flex items-center gap-3 text-sm text-neutral-600">
           <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
-          Đang kiểm tra tài khoản…
+          {saved
+            ? "Đã lưu hồ sơ. Đang chuyển trang…"
+            : "Đang kiểm tra tài khoản…"}
         </span>
       </div>
     );

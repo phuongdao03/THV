@@ -8,6 +8,7 @@ export default async function FirebaseEmailActionPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    next?: string | string[];
     mode?: string | string[];
     oobCode?: string | string[];
   }>;
@@ -15,6 +16,7 @@ export default async function FirebaseEmailActionPage({
   const query = await searchParams;
   return (
     <FirebaseEmailAction
+      next={typeof query.next === "string" ? query.next : undefined}
       mode={typeof query.mode === "string" ? query.mode : ""}
       oobCode={typeof query.oobCode === "string" ? query.oobCode : ""}
     />

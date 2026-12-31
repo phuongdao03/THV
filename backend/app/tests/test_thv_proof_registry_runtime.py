@@ -252,6 +252,39 @@ def test_delegated_transaction_still_requires_the_authorized_wallet() -> None:
     )
 
 
+def test_proof_lookup_rejects_wrong_chain_before_contract_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.blockchain.transport import BlockchainGatewayError
+
+    requests: list[str] = []
+
+    class WrongChainProvider(AsyncBaseProvider):
+        async def make_request(self, method: RPCEndpoint, params: Any) -> RPCResponse:
+            requests.append(method)
+            assert method == "eth_chainId"
+            return {"jsonrpc": "2.0", "id": 1, "result": "0x1"}
+
+    monkeypatch.setattr(
+        proof_registry_gateway, "AsyncHTTPProvider", lambda _url: WrongChainProvider()
+    )
+    gateway = THVProofRegistryGateway(
+        rpc_url="https://registry.invalid",
+        network="polygon",
+        chain_id=137,
+        contract_address=CONTRACT,
+        abi_path=Path(__file__).resolve().parents[3]
+        / "contracts"
+        / "artifacts"
+        / "THVProofRegistry.abi.json",
+        allowed_networks={"polygon": 137},
+        allowed_contracts={"polygon": {CONTRACT}},
+    )
+    with pytest.raises(BlockchainGatewayError, match="chain ID does not match"):
+        asyncio.run(gateway.get_proof(bytes.fromhex("aa" * 32), 1))
+    assert requests == ["eth_chainId"]
+
+
 def test_gateway_reads_polygon_bor_block_with_extended_extra_data(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

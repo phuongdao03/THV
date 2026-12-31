@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
+import { useAuthUser } from "@/lib/auth/user-context";
 import { usePathname } from "next/navigation";
 
 const parents: Record<string, string> = {
@@ -45,10 +46,14 @@ const pageLabels: Record<string, string> = {
 
 export function NavigationBreadcrumb() {
   const path = usePathname();
+  const user = useAuthUser();
   const parent = Object.keys(parents)
     .filter((href) => path.startsWith(`${href}/`))
     .sort((a, b) => b.length - a.length)[0];
   if (!parent) return null;
+  const useWorkspace =
+    (parent === "/admin" || parent === "/admin/attendance") &&
+    !user?.roles.includes("SUPER_ADMIN");
   const label =
     (path === "/community/chat" ? "Trò chuyện" : undefined) ??
     pageLabels[path.split("/").at(-1) ?? ""] ??
@@ -61,7 +66,9 @@ export function NavigationBreadcrumb() {
           : "Chi tiết");
   return (
     <nav className="navigation-breadcrumb" aria-label="Đường dẫn">
-      <Link href={parent}>{parents[parent]}</Link>
+      <IntentLink href={useWorkspace ? "/workspace" : parent}>
+        {useWorkspace ? "Không gian cá nhân" : parents[parent]}
+      </IntentLink>
       <span aria-hidden="true">/</span>
       <span aria-current="page">{label}</span>
     </nav>

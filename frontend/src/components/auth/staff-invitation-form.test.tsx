@@ -44,4 +44,35 @@ describe("StaffInvitationForm", () => {
     );
     expect(screen.queryByText(/mã xác minh/i)).toBeNull();
   });
+
+  it.each([false, true])(
+    "offers safe recovery for invalid invitations (employee %s)",
+    async (employee) => {
+      replace.mockClear();
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        Response.json(
+          {
+            success: false,
+            error: {
+              code: "STAFF_INVITATION_INVALID",
+              message: "private@example.invalid",
+            },
+          },
+          { status: 400 },
+        ),
+      );
+      render(
+        <StaffInvitationForm employee={employee} token={"a".repeat(48)} />,
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: /Xác minh email/ }),
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).not.toContain("private@example.invalid");
+      expect(alert.textContent).toContain(
+        employee ? "bộ phận nhân sự" : "người quản trị",
+      );
+      expect(replace).not.toHaveBeenCalled();
+    },
+  );
 });

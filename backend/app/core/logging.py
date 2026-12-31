@@ -34,6 +34,7 @@ class JsonFormatter(logging.Formatter):
         for field in (
             "action",
             "duration_ms",
+            "status_code",
             "error_code",
             "user_id",
             "cache_scope",

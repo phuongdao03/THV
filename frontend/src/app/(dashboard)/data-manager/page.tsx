@@ -2,7 +2,7 @@ import { FileCheck2 } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
-import { DataManagerContentWorkspace } from "@/components/historical-nominations/data-manager-content-workspace";
+import { HistoricalDataManagerWorkspace } from "@/components/historical-nominations/historical-data-manager-workspace";
 
 export default async function DataManagerPage({
   searchParams,
@@ -20,7 +20,7 @@ export default async function DataManagerPage({
         description="Tìm hồ sơ cũ, tiếp tục nhập thông tin và bổ sung tài liệu lưu trữ."
         icon={FileCheck2}
       />
-      <DataManagerContentWorkspace initialTab="historical-records" />
+      <HistoricalDataManagerWorkspace />
     </div>
   );
 }

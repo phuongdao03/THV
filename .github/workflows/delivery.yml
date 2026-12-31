@@ -61,6 +61,16 @@ jobs:
         run: npm --prefix frontend run test
       - name: Backend unit and integration tests
         run: python -m pytest backend/app/tests
+      - name: Export documented API operations
+        working-directory: backend
+        run:
+          python -m app.scripts.export_qa_api_inventory >
+          "$RUNNER_TEMP/api-inventory.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api-inventory-${{ github.run_id }}
+          path: ${{ runner.temp }}/api-inventory.csv
+          retention-days: 7
       - name: Production frontend build
         run: npm --prefix frontend run build
       - name: Dependency security audit
@@ -112,13 +122,15 @@ jobs:
             sleep $((attempt * 15))
           done
       - run: npm --prefix frontend run test:e2e
+        env:
+          E2E_REPORT_DIRECTORY: playwright-report
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: "!cancelled()"
         with:
-          name: playwright-failure-${{ github.run_id }}
+          name: playwright-delivery-${{ github.run_id }}
           path: |
             frontend/playwright-report
-            frontend/test-results
+            tests/test-results/frontend
           retention-days: 7
 
   public-security:
@@ -185,6 +197,21 @@ jobs:
           run_migration_step upgrade-head alembic upgrade head
           run_migration_step downgrade-one alembic downgrade -1
           run_migration_step upgrade-head-again alembic upgrade head
+      - name: Verify concurrent community draft submissions
+        run: |
+          COMMUNITY_TEST_DATABASE_URL="${DATABASE_DIRECT_URL:?}" \
+            python -m pytest -q backend/app/tests/test_community_submit_concurrency.py
+      - name: Export default role grants from migrated QA database
+        env:
+          QA_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec -i "$QA_POSTGRES_CONTAINER" psql -Xq -v ON_ERROR_STOP=1 -U cns_ci -d cns_ci \
+            < infrastructure/scripts/qa-role-catalog.sql > "$RUNNER_TEMP/role-permission-catalog.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: role-permission-catalog-${{ github.run_id }}
+          path: ${{ runner.temp }}/role-permission-catalog.csv
+          retention-days: 7
 
   operational-readiness:
     runs-on: ubuntu-24.04
@@ -326,10 +353,11 @@ jobs:
             *.firebaseapp.com) ;;
             *) echo "NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN must use the Firebase project's firebaseapp.com domain" >&2; exit 1 ;;
           esac
+          # Re-run apk upgrade even on a cache hit for the pinned base image.
           stage="build backend image"
-          docker buildx build --pull --load --platform linux/amd64 --cache-from type=gha,scope=backend --cache-to type=gha,mode=max,scope=backend -t "$REGISTRY/cns-certificate-backend:$TAG" backend
+          docker buildx build --pull --load --platform linux/amd64 --no-cache-filter runtime --cache-from type=gha,scope=backend --cache-to type=gha,mode=max,scope=backend -t "$REGISTRY/cns-certificate-backend:$TAG" backend
           stage="build frontend image"
-          docker buildx build --pull --load --platform linux/amd64 --cache-from type=gha,scope=frontend --cache-to type=gha,mode=max,scope=frontend --build-arg NEXT_PUBLIC_RELEASE_MODE=full --build-arg NEXT_PUBLIC_APP_BASE_URL --build-arg NEXT_PUBLIC_OSM_TILE_URL --build-arg NEXT_PUBLIC_OSM_TILE_ATTRIBUTION --build-arg NEXT_PUBLIC_SATELLITE_TILE_URL --build-arg NEXT_PUBLIC_SATELLITE_TILE_ATTRIBUTION --build-arg NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID --build-arg NEXT_PUBLIC_FIREBASE_API_KEY --build-arg NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN --build-arg NEXT_PUBLIC_FIREBASE_SAME_ORIGIN_AUTH --build-arg NEXT_PUBLIC_FIREBASE_PROJECT_ID --build-arg NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET --build-arg NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID --build-arg NEXT_PUBLIC_FIREBASE_APP_ID -t "$REGISTRY/cns-certificate-frontend:$TAG" frontend
+          docker buildx build --pull --load --platform linux/amd64 --no-cache-filter runner --cache-from type=gha,scope=frontend --cache-to type=gha,mode=max,scope=frontend --build-arg NEXT_PUBLIC_RELEASE_MODE=full --build-arg NEXT_PUBLIC_APP_BASE_URL --build-arg NEXT_PUBLIC_OSM_TILE_URL --build-arg NEXT_PUBLIC_OSM_TILE_ATTRIBUTION --build-arg NEXT_PUBLIC_SATELLITE_TILE_URL --build-arg NEXT_PUBLIC_SATELLITE_TILE_ATTRIBUTION --build-arg NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID --build-arg NEXT_PUBLIC_FIREBASE_API_KEY --build-arg NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN --build-arg NEXT_PUBLIC_FIREBASE_SAME_ORIGIN_AUTH --build-arg NEXT_PUBLIC_FIREBASE_PROJECT_ID --build-arg NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET --build-arg NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID --build-arg NEXT_PUBLIC_FIREBASE_APP_ID -t "$REGISTRY/cns-certificate-frontend:$TAG" frontend
           # The backend measured 311 MiB in Delivery run 38026224023. Keep a
           # narrow 9 MiB margin while retaining the image size gate.
           stage="check backend image size"
@@ -348,16 +376,39 @@ jobs:
           for attempt in {1..20}; do curl --fail --silent http://127.0.0.1:13000/ && break; sleep 2; done
           curl --fail --silent http://127.0.0.1:18000/health >/dev/null
           curl --fail --silent http://127.0.0.1:13000/ >/dev/null
-          stage="scan backend image"
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.68.2 image --exit-code 1 --severity HIGH,CRITICAL "$REGISTRY/cns-certificate-backend:$TAG"
-          stage="scan frontend image"
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.68.2 image --exit-code 1 --severity HIGH,CRITICAL "$REGISTRY/cns-certificate-frontend:$TAG"
+          for component in backend frontend; do
+            image="$REGISTRY/cns-certificate-$component:$TAG"
+            # Severity filtering also applies to secrets. Never log their JSON.
+            stage="scan $component image for secrets"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.68.2 image \
+              --image-src docker --scanners secret --exit-code 1 --format json "$image" > /dev/null
+            stage="scan $component image for vulnerabilities"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.68.2 image \
+              --image-src docker --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --format json "$image" |
+              node infrastructure/scripts/check-image-report.mjs --summary "$image" > "$RUNNER_TEMP/scan-$component.json"
+          done
           if test "$GITHUB_EVENT_NAME" = "push"; then
             stage="push backend image"
             docker push "$REGISTRY/cns-certificate-backend:$TAG"
             stage="push frontend image"
             docker push "$REGISTRY/cns-certificate-frontend:$TAG"
+            stage="match published image identities"
+            for component in backend frontend; do
+              image="$REGISTRY/cns-certificate-$component:$TAG"
+              docker image inspect --format '{"Id":{{json .Id}},"RepoDigests":{{json .RepoDigests}}}' "$image" |
+                node infrastructure/scripts/check-image-report.mjs --published "$image" "$RUNNER_TEMP/scan-$component.json" > "$RUNNER_TEMP/published-$component.json"
+            done
           fi
+      - name: Retain sanitized image identities
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-identities-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/published-backend.json
+            ${{ runner.temp }}/published-frontend.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Create rollback artifact
         if: github.event_name == 'push'
         run:

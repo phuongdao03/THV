@@ -47,6 +47,7 @@ from app.modules.dossiers.types import (
     DossierView,
     EvidenceView,
 )
+from app.modules.historical_nominations.models import HistoricalNomination  # noqa: F401
 from app.modules.media.models import MediaAsset, MediaStatus
 from app.modules.media.provenance import CURRENT_INSPECTION_POLICY_VERSION
 from app.modules.public.models import PublicWork  # noqa: F401
@@ -451,7 +452,12 @@ def test_submitted_dynamic_dossier_freezes_only_explicit_public_fields() -> None
     asyncio.run(exercise())
 
 
-def test_submit_checklist_failure_rolls_back_and_resubmit_creates_version_two() -> None:
+@pytest.mark.parametrize(
+    "scan_status", [MediaStatus.ACTIVE, MediaStatus.QUARANTINED, MediaStatus.REJECTED]
+)
+def test_submit_checklist_failure_rolls_back_and_resubmit_creates_version_two(
+    scan_status: MediaStatus,
+) -> None:
     async def exercise() -> None:
         service, session_factory, engine, user, media = await _build_service()
         principal = _principal(user)
@@ -513,6 +519,27 @@ def test_submit_checklist_failure_rolls_back_and_resubmit_creates_version_two() 
                 title="Tài liệu bổ sung",
             ),
         )
+        if scan_status is not MediaStatus.ACTIVE:
+            # A separate inspection worker changes the verdict after attachment.
+            async with session_factory.begin() as writer:
+                asset = await writer.get(MediaAsset, replacement.id)
+                assert asset is not None
+                asset.status = scan_status
+            with pytest.raises(DossierValidationError, match="trusted provenance"):
+                await service.resubmit_dossier(
+                    principal, dossier.id, idempotency_key="second-submit"
+                )
+            async with session_factory() as reader:
+                unchanged = await reader.get(Dossier, dossier.id)
+                assert unchanged is not None
+                assert unchanged.status is DossierStatus.NEEDS_SUPPLEMENT
+                assert unchanged.current_version_no == 1
+            versions = await service.list_versions(principal, dossier.id)
+            assert len(versions) == 1
+            assert versions[0].id == first.version.id
+            await service.close()
+            await engine.dispose()
+            return
         second = await service.resubmit_dossier(
             principal,
             dossier.id,

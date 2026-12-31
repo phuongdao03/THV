@@ -130,6 +130,14 @@ export function MembershipWorkspace({
     enabled: selection !== null && canManagePersonalMembership,
     staleTime: 0,
   });
+  // A failed or paused refetch can still have a previous quote in the cache.
+  const currentQuote =
+    quote.isSuccess && quote.fetchStatus === "idle" ? quote.data : undefined;
+  const canPay =
+    currentQuote &&
+    !currentQuote.approvalRequired &&
+    wallet.isSuccess &&
+    wallet.data.balanceMinor >= currentQuote.amountDueMinor;
   const buy = useMutation({
     mutationFn: (attempt: {
       plan: MembershipPlan;
@@ -394,15 +402,10 @@ export function MembershipWorkspace({
         confirmLabel="Thanh toán bằng ví"
         onCancel={() => setSelection(null)}
         onConfirm={() => {
-          if (selection && quote.data)
-            buy.mutate({ ...selection, quote: quote.data });
+          if (selection && currentQuote && canPay && !buy.isPending)
+            buy.mutate({ ...selection, quote: currentQuote });
         }}
-        confirmDisabled={
-          !wallet.data ||
-          !quote.data ||
-          quote.data.approvalRequired ||
-          wallet.data.balanceMinor < (quote.data?.amountDueMinor ?? 0)
-        }
+        confirmDisabled={!canPay}
         isPending={buy.isPending}
       >
         {selection && (
@@ -414,7 +417,11 @@ export function MembershipWorkspace({
             onSelect={setSelectedVoucher}
           />
         )}
-        {quote.isPending ? (
+        {quote.fetchStatus === "paused" ? (
+          <p className="mb-3" role="status">
+            Đang chờ kết nối để kiểm tra báo giá…
+          </p>
+        ) : quote.isPending || quote.isFetching ? (
           <p role="status" className="mb-3">
             Đang tính báo giá…
           </p>
@@ -422,28 +429,35 @@ export function MembershipWorkspace({
           <p role="alert" className="mb-3 text-red-700">
             {quote.error instanceof ApiError
               ? quote.error.message
-              : "Chưa thể tính báo giá. Vui lòng thử lại."}
+              : "Chưa thể tính báo giá. Vui lòng thử lại."}{" "}
+            <button
+              type="button"
+              className="min-h-11 font-semibold underline"
+              onClick={() => void quote.refetch()}
+            >
+              Thử lại báo giá
+            </button>
           </p>
-        ) : quote.data ? (
+        ) : currentQuote ? (
           <div className="mb-4 space-y-2 rounded-lg bg-[var(--theme-elevated)] p-4 text-sm">
             <p>
-              Giá gói: <strong>{formatVnd(quote.data.listPriceMinor)}</strong>
+              Giá gói: <strong>{formatVnd(currentQuote.listPriceMinor)}</strong>
             </p>
-            {quote.data.creditMinor > 0 ? (
+            {currentQuote.creditMinor > 0 ? (
               <p>
                 Tín dụng ngày còn lại:{" "}
-                <strong>−{formatVnd(quote.data.creditMinor)}</strong>
+                <strong>−{formatVnd(currentQuote.creditMinor)}</strong>
               </p>
             ) : null}
             <p>
               Cần thanh toán:{" "}
-              <strong>{formatVnd(quote.data.amountDueMinor)}</strong>
+              <strong>{formatVnd(currentQuote.amountDueMinor)}</strong>
             </p>
             <p>
-              Thời hạn mới: {quote.data.durationDays} ngày, đến{" "}
-              {new Date(quote.data.expiresAt).toLocaleDateString("vi-VN")}.
+              Thời hạn mới: {currentQuote.durationDays} ngày, đến{" "}
+              {new Date(currentQuote.expiresAt).toLocaleDateString("vi-VN")}.
             </p>
-            {quote.data.approvalRequired ? (
+            {currentQuote.approvalRequired ? (
               <p className="font-semibold text-amber-900">
                 Kim cương cần được xét duyệt trước khi thanh toán. Gửi yêu cầu
                 tại phần{" "}
@@ -459,14 +473,14 @@ export function MembershipWorkspace({
           <p className="mb-3">
             Số dư ví: <strong>{formatVnd(wallet.data.balanceMinor)}</strong>
             {selection &&
-              quote.data &&
-              wallet.data.balanceMinor < quote.data.amountDueMinor && (
+              currentQuote &&
+              wallet.data.balanceMinor < currentQuote.amountDueMinor && (
                 <>
                   {" "}
                   · Còn thiếu{" "}
                   <strong>
                     {formatVnd(
-                      quote.data.amountDueMinor - wallet.data.balanceMinor,
+                      currentQuote.amountDueMinor - wallet.data.balanceMinor,
                     )}
                   </strong>
                   .{" "}

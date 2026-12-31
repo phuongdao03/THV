@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FileUploader } from "@/components/media/file-uploader";
+import { MediaInspectionRejectedError } from "@/lib/media/upload";
 import type { MediaAsset } from "@/lib/api/types";
 
 const uploadMediaMock = vi.hoisted(() => vi.fn());
@@ -144,6 +145,38 @@ describe("FileUploader", () => {
     expect(uploadMediaMock.mock.calls[0]?.[2]?.uploadSessionId).toBe(
       uploadMediaMock.mock.calls[1]?.[2]?.uploadSessionId,
     );
+  });
+
+  it("requires replacement after inspection rejects dossier evidence", async () => {
+    const user = userEvent.setup();
+    const onComplete = vi.fn();
+    uploadMediaMock
+      .mockRejectedValueOnce(new MediaInspectionRejectedError())
+      .mockResolvedValueOnce(activeAsset);
+    render(
+      <FileUploader
+        label="Minh chứng"
+        purpose="DOSSIER_EVIDENCE"
+        onComplete={onComplete}
+      />,
+    );
+    const select = async (name: string) => {
+      await user.upload(
+        screen.getByLabelText("Chọn minh chứng"),
+        new File(["pdf"], name, { type: "application/pdf" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Tải lên 1 tệp" }));
+    };
+    await select("bad.pdf");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "chọn tệp khác",
+    );
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Thử lại/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Xóa bad.pdf" }));
+    await select("new.pdf");
+    await vi.waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(uploadMediaMock.mock.calls[1]?.[0].name).toBe("new.pdf");
   });
 
   it("retries only the failed file and keeps successful files out of the retry", async () => {

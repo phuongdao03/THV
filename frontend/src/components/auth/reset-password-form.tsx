@@ -11,11 +11,13 @@ import { FormField } from "@/components/auth/form-field";
 import { Button } from "@/components/ui/button";
 import {
   resetPasswordSchema,
+  tokenSchema,
   type ResetPasswordValues,
 } from "@/lib/auth/schemas";
 import { firebaseConfigured, getFirebaseAuth } from "@/lib/firebase/client";
 
 export function ResetPasswordForm({ oobCode }: { oobCode: string }) {
+  const invalidLink = !tokenSchema.safeParse({ token: oobCode }).success;
   const [submitError, setSubmitError] = useState<string>();
   const [completed, setCompleted] = useState(false);
   const {
@@ -38,9 +40,13 @@ export function ResetPasswordForm({ oobCode }: { oobCode: string }) {
         values.newPassword,
       );
       setCompleted(true);
-    } catch {
+    } catch (cause) {
+      const code = (cause as { code?: string } | null)?.code;
       setSubmitError(
-        "Liên kết đặt lại mật khẩu không còn hiệu lực. Vui lòng yêu cầu liên kết mới.",
+        code === "auth/expired-action-code" ||
+          code === "auth/invalid-action-code"
+          ? "Liên kết đặt lại mật khẩu không còn hiệu lực. Vui lòng yêu cầu liên kết mới."
+          : "Chưa thể đặt lại mật khẩu. Vui lòng thử lại.",
       );
     }
   });
@@ -60,15 +66,18 @@ export function ResetPasswordForm({ oobCode }: { oobCode: string }) {
         </div>
       ) : (
         <form className="space-y-5" noValidate onSubmit={onSubmit}>
-          {errors.token ? (
-            <p className="text-sm font-medium text-error" role="alert">
-              {errors.token.message}
-            </p>
-          ) : null}
-          {submitError ? (
-            <p className="text-sm font-medium text-error" role="alert">
-              {submitError}
-            </p>
+          {invalidLink || errors.token || submitError ? (
+            <div className="space-y-2">
+              <p
+                className="text-sm font-medium text-[color:var(--theme-accent)]"
+                role="alert"
+              >
+                {invalidLink
+                  ? "Liên kết đặt lại mật khẩu không hợp lệ."
+                  : (errors.token?.message ?? submitError)}
+              </p>
+              <AuthLink href="/forgot-password">Yêu cầu liên kết mới</AuthLink>
+            </div>
           ) : null}
           <FormField
             autoComplete="new-password"

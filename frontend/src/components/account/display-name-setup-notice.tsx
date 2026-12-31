@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { UserRound, X } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
@@ -84,14 +84,14 @@ function NameReminder({ userId }: { userId: string }) {
             </p>
           </div>
         </div>
-        <Link
+        <IntentLink
           className="inline-flex min-h-10 shrink-0 items-center text-sm font-semibold text-[var(--theme-accent)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-accent)]"
           href={
             hasDisplayName ? "/account#username-title" : "/account#display-name"
           }
         >
           {hasDisplayName ? "Chọn Username" : "Thêm tên"}
-        </Link>
+        </IntentLink>
         <button
           type="button"
           aria-label="Để sau"

@@ -77,6 +77,9 @@ async def get_account_setup_status(
     session: AsyncSession,
     principal: AuthPrincipal,
 ) -> AccountSetupStatus:
+    # A request dependency may have already started a read transaction.
+    if session.in_transaction():
+        return await _status_in_transaction(session, principal)
     async with session.begin():
         return await _status_in_transaction(session, principal)
 

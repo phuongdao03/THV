@@ -99,6 +99,20 @@ describe("AdminAttendanceWorkspace", () => {
       );
     });
 
+    const list = screen.getByRole("region", {
+      name: "Lịch sử chấm công nhân viên",
+    });
+    expect(document.activeElement).toBe(list);
+    const previous = await screen.findByRole("button", { name: "Trang trước" });
+    previous.focus();
+    list.scrollLeft = 180;
+    fireEvent.click(previous);
+    expect(document.activeElement).toBe(list);
+    expect(list.scrollLeft).toBe(0);
+    expect(await screen.findByText("Trang 1 / 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Trang sau" }));
+    expect(await screen.findByText("Trang 2 / 2")).toBeTruthy();
+
     fireEvent.change(screen.getByPlaceholderText("Mã, tên hoặc email"), {
       target: { value: "OPS-001" },
     });

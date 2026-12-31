@@ -53,6 +53,7 @@ export function CommunityCommentThreads({
   const commentAttempt = useRef<CommunityCommentInput | null>(null);
   const replyAttempt = useRef<CommunityCommentInput | null>(null);
   const submitting = useRef(false);
+  const replyChanged = useRef(false);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [quotedReplyId, setQuotedReplyId] = useState<string | null>(null);
   const [sort, setSort] = useState<CommunityCommentSort>("oldest");
@@ -87,12 +88,15 @@ export function CommunityCommentThreads({
       }
       if (input.parentId) {
         replyAttempt.current = null;
+        if (replyChanged.current) return;
         setReplyDraft("");
         setReplyingTo(null);
         setQuotedReplyId(null);
       } else {
         commentAttempt.current = null;
-        setCommentDraft("");
+        setCommentDraft((current) =>
+          current.trim() === input.content ? "" : current,
+        );
       }
     },
     onSettled: () => {
@@ -171,6 +175,7 @@ export function CommunityCommentThreads({
     ) {
       attempt.current = { ...input, clientCommentId: crypto.randomUUID() };
     }
+    if (input.parentId) replyChanged.current = false;
     submitting.current = true;
     createComment.mutate(attempt.current);
   }
@@ -178,6 +183,11 @@ export function CommunityCommentThreads({
   function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     submit({ content: commentDraft.trim() });
+  }
+
+  function changeReplyDraft(value: string) {
+    replyChanged.current = true;
+    setReplyDraft(value);
   }
 
   function submitReply(event: FormEvent<HTMLFormElement>) {
@@ -314,15 +324,15 @@ export function CommunityCommentThreads({
                   setReplyingTo(commentId);
                   setQuotedReplyId(null);
                 }
-                setReplyDraft("");
+                changeReplyDraft("");
               }}
               onQuote={(commentId, authorName, content) => {
                 setReplyingTo(commentId);
-                setReplyDraft(communityReplyQuote(authorName, content));
+                changeReplyDraft(communityReplyQuote(authorName, content));
                 setQuotedReplyId(commentId);
               }}
               quotedReplyId={quotedReplyId}
-              onReplyDraftChange={setReplyDraft}
+              onReplyDraftChange={changeReplyDraft}
               onDeleteComment={(commentId) =>
                 deleteComment.mutateAsync(commentId)
               }

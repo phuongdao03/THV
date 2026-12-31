@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, Depends, Header, Query, Request, Response, status
 from starlette.concurrency import run_in_threadpool
 
 from app.core.schemas import (
@@ -480,8 +480,9 @@ async def create_draft(
     request: Request,
     principal: CsrfProtectedPrincipalDependency,
     service: CommunityServiceDependency,
+    idempotency_key: Annotated[UUID | None, Header()] = None,
 ) -> SuccessEnvelope[CommunityPostWriteData]:
-    row = await service.create_draft(principal, payload)
+    row = await service.create_draft(principal, payload, creation_key=idempotency_key)
     return SuccessEnvelope(
         data=_write_data(row),
         meta=ResponseMeta(request_id=request.state.request_id),

@@ -130,6 +130,7 @@ describe("LoginForm", () => {
     await userEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+    expect(replace).toHaveBeenCalledOnce();
     expect(screen.getByRole("status").textContent).toContain(
       "Đang mở không gian làm việc",
     );
@@ -309,7 +310,9 @@ describe("LoginForm", () => {
       .mockResolvedValue({ message: "sent" });
     signOut.mockResolvedValue(undefined);
     const fetchMock = vi.spyOn(globalThis, "fetch");
-    render(<LoginForm />, { wrapper: Wrapper });
+    render(<LoginForm next="/community/mine?status=DRAFT&page=2" />, {
+      wrapper: Wrapper,
+    });
 
     await userEvent.type(
       screen.getByRole("textbox", { name: /^Email/ }),
@@ -321,7 +324,10 @@ describe("LoginForm", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Email chưa được xác minh",
     );
-    expect(sendEmail).toHaveBeenCalledWith("unverified-firebase-token");
+    expect(sendEmail).toHaveBeenCalledWith(
+      "unverified-firebase-token",
+      "/community/mine?status=DRAFT&page=2",
+    );
     expect(signOut).toHaveBeenCalledWith(
       expect.objectContaining({ name: "firebase-auth", languageCode: "vi" }),
     );

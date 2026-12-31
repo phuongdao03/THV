@@ -29,7 +29,7 @@ test("public portal is professional, responsive and verifiable", async ({
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: /Suy tôn trí tuệ\. Lưu truyền di sản\./,
+      name: /^Tinh Hoa Việt$/i,
     }),
   ).toBeVisible();
   await expect(
@@ -104,7 +104,7 @@ test("public portal is professional, responsive and verifiable", async ({
 
   await page.goto("/works?category=brand&tag=featured&sort=popular");
   await expect(page.getByLabel("Sắp xếp")).toHaveValue("popular");
-  await expect(page.getByLabel("Danh mục")).toHaveValue("brand");
+  await expect(page.locator('select[name="category"]')).toHaveValue("brand");
   if (testInfo.project.name === "mobile-chrome") {
     await page.getByRole("button", { name: /Bộ lọc/ }).click();
     const closeFilter = page.getByRole("button", { name: "Đóng bộ lọc" });

@@ -14,38 +14,34 @@ export async function loadPublicCatalogInitialData(
 ): Promise<PublicCatalogInitialData> {
   const apiBaseUrl = resolveServerApiBaseUrl();
   const parameters = catalogParameters(filters);
-  const requests: [Promise<Response>, Promise<Response> | undefined] = [
-    fetch(`${apiBaseUrl}/api/v1/public/works?${parameters}`, {
-      next: { revalidate: 60 },
-    }),
+  const requestedAt = Date.now();
+  const [works, featured] = await Promise.all([
+    readCatalogResponse<PublicCatalogPage>(
+      `${apiBaseUrl}/api/v1/public/works?${parameters}`,
+    ),
     filters.page === 1 && !hasFilters(filters)
-      ? fetch(`${apiBaseUrl}/api/v1/public/works/featured?limit=3`, {
-          next: { revalidate: 30 },
-        })
+      ? readCatalogResponse<SuccessEnvelope<PublicCatalogWork[]>>(
+          `${apiBaseUrl}/api/v1/public/works/featured?limit=3`,
+        )
       : undefined,
-  ];
+  ]);
+  return {
+    requestedAt,
+    works: works?.success && Array.isArray(works.data) ? works : undefined,
+    featured:
+      featured?.success && Array.isArray(featured.data)
+        ? featured.data
+        : undefined,
+  };
+}
+
+// Each section can hydrate and retry independently if the other read fails.
+async function readCatalogResponse<T>(url: string): Promise<T | undefined> {
   try {
-    const [worksResponse, featuredResponse] = await Promise.all([
-      requests[0],
-      requests[1],
-    ]);
-    const works = worksResponse.ok
-      ? ((await worksResponse.json()) as PublicCatalogPage)
-      : undefined;
-    const featured = featuredResponse?.ok
-      ? ((await featuredResponse.json()) as SuccessEnvelope<
-          PublicCatalogWork[]
-        >)
-      : undefined;
-    return {
-      works: works?.success && Array.isArray(works.data) ? works : undefined,
-      featured:
-        featured?.success && Array.isArray(featured.data)
-          ? featured.data
-          : undefined,
-    };
+    const response = await fetch(url, { cache: "no-store" });
+    return response.ok ? ((await response.json()) as T) : undefined;
   } catch {
-    return {};
+    return undefined;
   }
 }
 

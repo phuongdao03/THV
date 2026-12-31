@@ -18,6 +18,7 @@ from app.modules.cms.errors import (
     CmsNotFoundError,
 )
 from app.modules.cms.models import CmsContentStatus, CmsGuideFeedback
+from app.modules.cms.sanitizer import sanitize_rich_text
 from app.modules.cms.service import CmsService
 from app.modules.cms.types import CmsGuideArticleInput
 from app.modules.memberships.models import MembershipPlan, UserMembership
@@ -30,6 +31,21 @@ def _principal(*roles: str) -> AuthPrincipal:
         roles=roles,
         session_id=uuid4(),
     )
+
+
+def test_guide_links_keep_labels_and_only_supported_destinations() -> None:
+    body = (
+        '<p><a href="/works">Works</a> '
+        '<a href="https://example.org/guide">Guide</a> '
+        '<a href="example-app://read">Other</a></p>'
+    )
+    cleaned = sanitize_rich_text(body)
+    assert cleaned == (
+        '<p><a href="/works" rel="noopener noreferrer">Works</a> '
+        '<a href="https://example.org/guide" rel="noopener noreferrer">Guide</a> '
+        "<a>Other</a></p>"
+    )
+    assert sanitize_rich_text(cleaned) == cleaned
 
 
 def test_guide_lifecycle_sanitizes_content_and_records_versions(tmp_path: Path) -> None:

@@ -1,3 +1,5 @@
+import hashlib
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -156,13 +158,38 @@ class CommunityService:
         self,
         principal: AuthPrincipal,
         payload: CommunityPostRequest,
+        *,
+        creation_key: UUID | None = None,
     ) -> CommunityPostRow:
         self._validate_image_count(payload)
         async with self._session.begin():
             await self._ensure_not_restricted(principal.user_id, "POSTS")
             category = await self._active_category(payload.category_id)
             await self._validate_related_work(payload.related_work_id)
+            fingerprint = None
+            if creation_key is not None:
+                encoded = json.dumps(
+                    payload.model_dump(mode="json"),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                fingerprint = hashlib.sha256(encoded.encode()).hexdigest()
+                prior = await self._repository.lock_draft_creation(
+                    principal.user_id, creation_key
+                )
+                if prior is not None:
+                    if (
+                        prior.status is not CommunityPostStatus.DRAFT
+                        or prior.creation_fingerprint != fingerprint
+                    ):
+                        raise CommunityConflictError()
+                    row = await self._repository.get_post_row(prior.id)
+                    if row is None:
+                        raise CommunityNotFoundError()
+                    return row
             post = self._new_post(principal, payload, category)
+            post.creation_key = creation_key
+            post.creation_fingerprint = fingerprint
             self._repository.add_post(post)
             await self._session.flush()
             await self._repository.replace_post_tags(
@@ -235,6 +262,8 @@ class CommunityService:
             category = await self._active_category(payload.category_id)
             await self._validate_related_work(payload.related_work_id)
             was_rejected = post.status is CommunityPostStatus.REJECTED
+            # Never confirm a stale creation snapshot after an edit.
+            post.creation_fingerprint = None
             post.title = payload.title
             post.content = payload.content
             post.excerpt = _excerpt(payload.content)

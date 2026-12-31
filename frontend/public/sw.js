@@ -1,11 +1,13 @@
-const CACHE_NAME = "thv-app-shell-v2";
+const CACHE_NAME = "thv-app-shell-v3";
 const OFFLINE_URL = "/offline";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.add(new Request(OFFLINE_URL))),
+      .then((cache) =>
+        cache.add(new Request(OFFLINE_URL, { cache: "reload" })),
+      ),
   );
   self.skipWaiting();
 });
@@ -35,7 +37,9 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     fetch(event.request).catch(async () => {
-      const offlinePage = await caches.match(OFFLINE_URL);
+      const offlinePage = await caches.match(OFFLINE_URL, {
+        cacheName: CACHE_NAME,
+      });
       return offlinePage ?? Response.error();
     }),
   );

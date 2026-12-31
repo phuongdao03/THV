@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
 import { selectWorkspaceTheme } from "./workspace-theme";
 import { expectDocumentToFit } from "./responsive-layout";
@@ -87,19 +87,7 @@ test("reviewer criteria and action bar fit every target viewport in both themes"
   }
 });
 
-test("reviewer reviews each document and submits a criteria verdict", async ({
-  page,
-}, testInfo) => {
-  const consoleIssues: string[] = [];
-  page.on("console", (message) => {
-    const expectedAuthProbe =
-      message.type() === "error" &&
-      message.text().includes("status of 401 (Unauthorized)");
-    if (["error", "warning"].includes(message.type()) && !expectedAuthProbe) {
-      consoleIssues.push(`${message.type()}: ${message.text()}`);
-    }
-  });
-
+async function prepareReview(page: Page, testInfo?: TestInfo) {
   await page.goto("/reviews", { waitUntil: "domcontentloaded" });
   await expect(
     page
@@ -132,10 +120,11 @@ test("reviewer reviews each document and submits a criteria verdict", async ({
     ),
   ).toBeVisible();
   await expect(page.getByText("Định dạng: PDF")).toBeVisible();
-  await page.screenshot({
-    fullPage: true,
-    path: testInfo.outputPath("review-form-before-submit.png"),
-  });
+  if (testInfo)
+    await page.screenshot({
+      fullPage: true,
+      path: testInfo.outputPath("review-form-before-submit.png"),
+    });
 
   const evidencePreview = page.getByRole("region", { name: /xem tr/i });
   await page.locator('button[aria-label^="Xem "]').first().click();
@@ -214,6 +203,61 @@ test("reviewer reviews each document and submits a criteria verdict", async ({
   await expect(
     page.getByRole("heading", { name: "Xác nhận gửi kết quả" }),
   ).toBeVisible();
+}
+
+for (const [status, code] of [
+  [403, "REVIEW_FORBIDDEN"],
+  [404, "REVIEW_NOT_FOUND"],
+  [409, "REVIEW_CONFLICT"],
+] as const) {
+  test(`a rejected review submission (${status}) never reports success`, async ({
+    page,
+  }) => {
+    await prepareReview(page);
+    const endpoint = "**/api/v1/reviewer/assignments/*/submit";
+    let submits = 0;
+    const release = Promise.withResolvers<void>();
+    await page.route(endpoint, async (route) => {
+      submits++;
+      await release.promise;
+      await route.fulfill({
+        status,
+        json: {
+          success: false,
+          error: { code, message: "Review unavailable." },
+        },
+      });
+    });
+    const requested = page.waitForRequest(endpoint);
+    try {
+      await page.getByRole("button", { name: "Xác nhận gửi" }).click();
+      await requested;
+      await expect(page.getByText("Kết quả đã gửi.")).toHaveCount(0);
+    } finally {
+      release.resolve();
+    }
+    await expect(
+      page.getByText("Không thể lưu hoặc gửi phiếu thẩm định."),
+    ).toBeVisible();
+    await expect(page.getByText("Kết quả đã gửi.")).toHaveCount(0);
+    expect(submits).toBe(1);
+  });
+}
+
+test("reviewer reviews each document and submits a criteria verdict", async ({
+  page,
+}, testInfo) => {
+  const consoleIssues: string[] = [];
+  page.on("console", (message) => {
+    const expectedAuthProbe =
+      message.type() === "error" &&
+      message.text().includes("status of 401 (Unauthorized)");
+    if (["error", "warning"].includes(message.type()) && !expectedAuthProbe) {
+      consoleIssues.push(`${message.type()}: ${message.text()}`);
+    }
+  });
+
+  await prepareReview(page, testInfo);
   await page.getByRole("button", { name: "Xác nhận gửi" }).click();
   await expect(page.getByText("Kết quả đã gửi.")).toBeVisible();
 
@@ -368,3 +412,64 @@ test("admin opens assignments on demand and waits for reports before deciding", 
     });
   }
 });
+
+for (const state of ["CONFLICTED", "CANCELLED", "FORBIDDEN"] as const) {
+  test(`reviewer loses access to the decision form after ${state}`, async ({
+    page,
+  }) => {
+    const id = "4155dbf5-bb3e-449d-8bf0-9572cc642cac";
+    const path = "/reviews/" + id;
+    const api = "/api/v1/reviewer/assignments/" + id;
+    await page.goto(path);
+    const editor = page.getByRole("heading", {
+      name: "Đánh giá từng tiêu chí",
+    });
+    await expect(editor).toBeVisible();
+    let writes = 0;
+    page.on("request", (r) => {
+      if (
+        new URL(r.url()).pathname.startsWith(api + "/") &&
+        r.method() !== "GET"
+      )
+        writes++;
+    });
+    await page.route("**" + api, async (route) => {
+      if (state === "FORBIDDEN") {
+        await route.fulfill({
+          status: 403,
+          json: {
+            success: false,
+            error: { code: "FORBIDDEN", message: "private fixture" },
+          },
+        });
+        return;
+      }
+      const response = await route.fetch();
+      const body = await response.json();
+      body.data.assignment.status = state;
+      body.data.snapshotJson = null;
+      body.data.review = null;
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    if (state === "FORBIDDEN") {
+      await expect(
+        page.getByText(
+          /Không thể mở hồ sơ thẩm định hoặc bạn không còn quyền truy cập/,
+        ),
+      ).toBeVisible();
+      await expect(page.getByText("private fixture")).toHaveCount(0);
+    } else {
+      await expect(
+        page.getByRole("heading", { name: "Phân công đã kết thúc" }),
+      ).toBeVisible();
+    }
+    await expect(editor).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        name: /Kiểm tra để gửi|Gửi kết quả thẩm định/,
+      }),
+    ).toHaveCount(0);
+    expect(writes).toBe(0);
+  });
+}

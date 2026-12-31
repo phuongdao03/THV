@@ -23,6 +23,10 @@ export function StaffInvitationForm({
   const [error, setError] = useState<string>();
   const validToken = typeof token === "string" && token.length >= 32;
 
+  const invitationHelp = employee
+    ? "Hãy liên hệ bộ phận nhân sự để nhận lời mời mới."
+    : "Hãy yêu cầu người quản trị gửi lời mời mới.";
+
   async function acceptInvitation() {
     if (!validToken) return;
     setIsSubmitting(true);
@@ -44,8 +48,8 @@ export function StaffInvitationForm({
       router.replace("/login?invitation=accepted&next=%2Faccount");
     } catch (cause) {
       setError(
-        cause instanceof ApiError
-          ? cause.message
+        cause instanceof ApiError && cause.code === "STAFF_INVITATION_INVALID"
+          ? `Hãy kiểm tra lại email nhận lời mời. Nếu đã kích hoạt tài khoản, hãy đăng nhập. Liên kết có thể đã hết hạn hoặc đã được sử dụng. ${invitationHelp}`
           : "Không thể xác nhận lời mời. Hãy dùng đúng email đã nhận thư và thử lại.",
       );
       setIsSubmitting(false);
@@ -63,17 +67,17 @@ export function StaffInvitationForm({
       }
     >
       <div className="space-y-5">
-        <div className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
+        <div className="rounded-xl border border-[var(--theme-border)] bg-[var(--theme-surface)] p-4">
           <div className="flex items-start gap-3">
             <ShieldCheck
               aria-hidden="true"
-              className="mt-0.5 size-5 text-[#F6C515]"
+              className="mt-0.5 size-5 text-[color:var(--theme-accent)]"
             />
             <div>
-              <p className="text-sm font-semibold text-[#F6C515]">
+              <p className="text-sm font-semibold text-[color:var(--theme-accent)]">
                 Lời mời được bảo vệ
               </p>
-              <p className="mt-1 text-xs leading-5 text-[#aaa6a4]">
+              <p className="mt-1 text-xs leading-5 text-[color:var(--theme-muted)]">
                 Liên kết chỉ dùng một lần. Tài khoản chỉ được kích hoạt khi
                 email đăng nhập trùng với địa chỉ người quản trị đã mời. Sau khi
                 đăng nhập, hãy điền họ tên và số điện thoại trong hồ sơ cá nhân.
@@ -81,21 +85,14 @@ export function StaffInvitationForm({
             </div>
           </div>
         </div>
-        {!validToken ? (
+        {!validToken || error ? (
           <p
-            className="rounded-lg border border-red-400/40 bg-red-950/30 p-3 text-sm text-red-200"
+            className="rounded-lg border border-[var(--theme-border)] p-3 text-sm text-[color:var(--theme-accent)]"
             role="alert"
           >
-            Liên kết lời mời không hợp lệ. Hãy yêu cầu người quản trị gửi lời
-            mời mới.
-          </p>
-        ) : null}
-        {error ? (
-          <p
-            className="rounded-lg border border-red-400/40 bg-red-950/30 p-3 text-sm text-red-200"
-            role="alert"
-          >
-            {error}
+            {validToken
+              ? error
+              : `Liên kết lời mời không hợp lệ. ${invitationHelp}`}
           </p>
         ) : null}
         <Button

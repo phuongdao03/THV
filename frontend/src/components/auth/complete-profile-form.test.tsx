@@ -42,7 +42,7 @@ const newPublicUser: AuthUser = {
   },
 };
 
-function renderForm(user: AuthUser = newPublicUser) {
+function renderForm(user: AuthUser | null = newPublicUser) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -79,46 +79,91 @@ describe("CompleteProfileForm", () => {
     ).toBeTruthy();
   });
 
-  it("submits the username and app password, then continues to the requested page", async () => {
+  it.each([true, false])(
+    "saves once and waits for navigation (initial user: %s)",
+    async (initial) => {
+      const user = userEvent.setup();
+      mocks.completeAccountSetup.mockResolvedValue({
+        ...newPublicUser,
+        accountSetup: {
+          required: false,
+          usernameRequired: false,
+          passwordRequired: false,
+        },
+      });
+      mocks.currentUser.mockResolvedValue(newPublicUser);
+      renderForm(initial ? newPublicUser : null);
+
+      await user.type(await screen.findByLabelText("Username"), "Minh_Anh");
+      await user.type(
+        screen.getByLabelText("Tạo mật khẩu"),
+        "Strong app password 2026",
+      );
+      await user.type(
+        screen.getByLabelText("Nhập lại mật khẩu"),
+        "Strong app password 2026",
+      );
+      await waitFor(() =>
+        expect(mocks.usernameAvailability).toHaveBeenCalledWith(
+          "minh_anh",
+          expect.any(AbortSignal),
+        ),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Hoàn tất và tiếp tục" }),
+      );
+
+      await waitFor(() =>
+        expect(mocks.completeAccountSetup).toHaveBeenCalledWith({
+          username: "minh_anh",
+          password: "Strong app password 2026",
+        }),
+      );
+      await waitFor(() =>
+        expect(mocks.replace).toHaveBeenCalledWith("/workspace"),
+      );
+      expect(mocks.replace).toHaveBeenCalledOnce();
+      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(
+        await screen.findByText("Đã lưu hồ sơ. Đang chuyển trang…"),
+      ).toBeTruthy();
+      expect(screen.queryByLabelText("Username")).toBeNull();
+    },
+  );
+
+  it("keeps a failed save editable and navigates only after retry", async () => {
     const user = userEvent.setup();
-    mocks.completeAccountSetup.mockResolvedValue({
+    const profile = {
       ...newPublicUser,
       accountSetup: {
-        required: false,
+        required: true,
         usernameRequired: false,
-        passwordRequired: false,
+        passwordRequired: true,
       },
-    });
-    renderForm();
-
-    await user.type(screen.getByLabelText("Username"), "Minh_Anh");
-    await user.type(
-      screen.getByLabelText("Tạo mật khẩu"),
-      "Strong app password 2026",
-    );
-    await user.type(
-      screen.getByLabelText("Nhập lại mật khẩu"),
-      "Strong app password 2026",
-    );
-    await waitFor(() =>
-      expect(mocks.usernameAvailability).toHaveBeenCalledWith(
-        "minh_anh",
-        expect.any(AbortSignal),
-      ),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Hoàn tất và tiếp tục" }),
-    );
-
-    await waitFor(() =>
-      expect(mocks.completeAccountSetup).toHaveBeenCalledWith({
-        username: "minh_anh",
-        password: "Strong app password 2026",
-      }),
-    );
-    await waitFor(() =>
-      expect(mocks.replace).toHaveBeenCalledWith("/workspace"),
-    );
+    };
+    mocks.completeAccountSetup
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({
+        ...profile,
+        accountSetup: {
+          ...profile.accountSetup,
+          required: false,
+          passwordRequired: false,
+        },
+      });
+    renderForm(profile);
+    for (const label of ["Tạo mật khẩu", "Nhập lại mật khẩu"]) {
+      await user.type(screen.getByLabelText(label), "Strong app password 2026");
+    }
+    const submit = screen.getByRole("button", { name: "Hoàn tất và tiếp tục" });
+    await user.click(submit);
+    expect(await screen.findByText(/Chưa thể lưu thông tin/)).toBeTruthy();
+    expect(mocks.replace).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    await user.click(submit);
+    expect(await screen.findByText(/Đã lưu hồ sơ/)).toBeTruthy();
+    expect(mocks.completeAccountSetup).toHaveBeenCalledTimes(2);
+    expect(mocks.replace).toHaveBeenCalledOnce();
     expect(mocks.refresh).toHaveBeenCalledOnce();
   });
 

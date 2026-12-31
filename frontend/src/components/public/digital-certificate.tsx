@@ -95,6 +95,8 @@ export function DigitalCertificate({
         aria-hidden="true"
         className="pointer-events-none absolute -right-20 top-24 -z-10 size-80 object-contain opacity-[0.13] sm:size-[32rem]"
         height={512}
+        loading={historicalFacts ? "lazy" : "eager"}
+        sizes={historicalFacts ? undefined : "(min-width: 40rem) 512px, 320px"}
         src="/assets/brand/trong-dong.png"
         width={512}
       />

@@ -30,6 +30,245 @@ const envelope = (data: unknown) => ({
   meta: { requestId: "community-e2e", page: 1, pageSize: 20, total: 1 },
 });
 
+const member = {
+  ...author,
+  bio: "Chia sẻ câu chuyện di sản Việt.",
+  joinedAt: "2026-01-01T00:00:00Z",
+  publishedPostCount: 1,
+  followerCount: 0,
+  followingCount: 0,
+  viewerIsFollowing: false,
+  professionalLinks: [],
+};
+
+test("Back restores the filtered third page and reading position with broken images", async ({
+  page,
+}) => {
+  let failedImages = 0;
+  const prefetchedPosts = new Set<string>();
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.searchParams.has("_rsc")) return;
+    const destination = url.searchParams.get("next") ?? url.pathname;
+    if (destination.startsWith("/community/posts/di-san-"))
+      prefetchedPosts.add(destination);
+  });
+  await page.route("**/api/v1/community/**", (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/categories"))
+      return route.fulfill({ json: envelope([category]) });
+    if (url.pathname.includes("/media/")) {
+      failedImages++;
+      return route.fulfill({ status: 404 });
+    }
+    if (url.pathname.endsWith("/posts")) {
+      const current = Number(url.searchParams.get("page") || 1);
+      const items = Array.from({ length: 20 }, (_, index) => {
+        const slug = `di-san-${current}-${index}`;
+        return {
+          ...post,
+          id: slug,
+          slug,
+          title: `Di sản ${current} · ${index}`,
+          images: [
+            { id: "cover", url: `/api/v1/community/posts/${slug}/media/cover` },
+          ],
+        };
+      });
+      const result = envelope(items);
+      return route.fulfill({
+        json: { ...result, meta: { ...result.meta, page: current, total: 60 } },
+      });
+    }
+    if (url.pathname.endsWith(`/members/${username}`))
+      return route.fulfill({ json: envelope(member) });
+    return route.fallback();
+  });
+  await page.goto("/community?category=heritage&q=Di&page=1");
+  for (const current of [1, 2]) {
+    await expect(page.getByText(`Trang ${current} / 3`)).toBeVisible();
+    await page.getByRole("link", { name: "Trang sau" }).click();
+  }
+  const article = page.locator("article").filter({ hasText: "Di sản 3 · 12" });
+  const trigger = article.getByRole("link", {
+    name: author.displayName,
+    exact: true,
+  });
+  await trigger.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await expect.poll(() => failedImages).toBeGreaterThan(0);
+  // A pointer may land on a card while scrolling, but never warm the entire feed.
+  expect(prefetchedPosts.size).toBeLessThanOrEqual(3);
+  await trigger.click();
+  await page.getByRole("link", { name: "Xem hồ sơ", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: author.displayName }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL("/community?category=heritage&q=Di&page=3");
+  await expect(trigger).toBeInViewport();
+});
+
+test("saved posts stay consistent after failed save and removal, Back and reload", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies(
+    ["access", "csrf"].map((key) => ({
+      name: "cns_" + key,
+      value: "e2e-" + key,
+      domain: "127.0.0.1",
+      path: "/",
+    })),
+  );
+  let saved = false;
+  const writes: string[] = [];
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/v1/community/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const item = {
+      ...post,
+      viewerHasLiked: false,
+      viewerHasBookmarked: saved,
+      tags: [],
+      relatedWork: null,
+    };
+    if (path.endsWith("/members/me/bookmarks"))
+      return route.fulfill({ json: envelope(saved ? [item] : []) });
+    if (path.endsWith("/categories"))
+      return route.fulfill({ json: envelope([category]) });
+    if (path.endsWith("/posts"))
+      return route.fulfill({ json: envelope([item]) });
+    if (!path.endsWith("/posts/" + post.id + "/bookmark"))
+      return route.fallback();
+    writes.push(route.request().method());
+    if (writes.length === 1) await release.promise;
+    if (writes.length === 1 || writes.length === 3)
+      return route.fulfill({
+        status: 503,
+        json: {
+          success: false,
+          error: { code: "UNAVAILABLE", message: "Unavailable" },
+        },
+      });
+    saved = route.request().method() === "PUT";
+    return route.fulfill({
+      json: envelope({ postId: post.id, isBookmarked: saved }),
+    });
+  });
+  await page.goto("/community/saved");
+  const empty = page.getByRole("heading", {
+    name: "Bạn chưa lưu bài viết nào.",
+  });
+  await expect(empty).toBeVisible();
+  await page.getByRole("link", { name: "Khám phá bài viết" }).click();
+  const save = page.getByRole("button", { name: "Lưu bài viết", exact: true });
+  try {
+    await save.click();
+    await expect(save).toBeDisabled();
+    await save.evaluate((el) => (el as HTMLButtonElement).click());
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByText(/Chưa thể cập nhật tương tác/)).toBeVisible();
+  await expect(save).toHaveAttribute("aria-pressed", "false");
+  await save.click();
+  const marked = page.getByRole("button", { name: "Đã lưu", exact: true });
+  await expect(marked).toHaveAttribute("aria-pressed", "true");
+  await page.goBack();
+  const remove = page.getByRole("button", {
+    name: "Bỏ lưu bài viết: " + post.title,
+  });
+  await expect(remove).toBeVisible();
+  await page.reload();
+  await remove.click();
+  await expect(page.getByText(/Chưa thể bỏ lưu bài viết/)).toBeVisible();
+  await expect(marked).toHaveAttribute("aria-pressed", "true");
+  await remove.click();
+  await expect(empty).toBeVisible();
+  await page.reload();
+  await expect(empty).toBeVisible();
+  await page.goto("/community");
+  await expect(save).toHaveAttribute("aria-pressed", "false");
+  expect(writes).toEqual(["PUT", "PUT", "DELETE", "DELETE"]);
+});
+
+test("follow failure keeps the original count and retry survives reload", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies(
+    ["access", "csrf"].map((key) => ({
+      name: "cns_" + key,
+      value: "e2e-" + key,
+      domain: "127.0.0.1",
+      path: "/",
+    })),
+  );
+  let following = false;
+  const writes: string[] = [];
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/v1/community/members/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith(`/${author.id}/follow`)) {
+      writes.push(route.request().method());
+      if (writes.length === 1) {
+        await release.promise;
+        return route.fulfill({
+          status: 503,
+          json: {
+            success: false,
+            error: { code: "UNAVAILABLE", message: "Unavailable" },
+          },
+        });
+      }
+      following = route.request().method() === "PUT";
+      return route.fulfill({
+        json: envelope({
+          isFollowing: following,
+          followerCount: Number(following),
+        }),
+      });
+    }
+    if (path.endsWith("/" + username))
+      return route.fulfill({
+        json: envelope({
+          ...member,
+          viewerIsFollowing: following,
+          followerCount: Number(following),
+        }),
+      });
+    return route.fulfill({ json: envelope([]) });
+  });
+  await page.goto("/community/members/" + username);
+  const follow = page.getByRole("button", { name: "Theo dõi", exact: true });
+  const count = page.getByRole("link", { name: /^Người theo dõi \d+$/ });
+  try {
+    await follow.click();
+    await expect(follow).toBeDisabled();
+    await follow.evaluate((el) => (el as HTMLButtonElement).click());
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByText(/Chưa thể cập nhật theo dõi/)).toBeVisible();
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await expect(count).toHaveText("Người theo dõi 0");
+  await follow.click();
+  await expect(count).toHaveText("Người theo dõi 1");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Đang theo dõi", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(count).toHaveText("Người theo dõi 1");
+  await page
+    .getByRole("button", { name: "Đang theo dõi", exact: true })
+    .click();
+  await expect(count).toHaveText("Người theo dõi 0");
+  await page.reload();
+  await expect(follow).toHaveAttribute("aria-pressed", "false");
+  await expect(count).toHaveText("Người theo dõi 0");
+  expect(writes).toEqual(["PUT", "PUT", "DELETE"]);
+});
+
 test("community Admin card and public profile work from mobile to desktop", async ({
   page,
   request,
@@ -44,16 +283,7 @@ test("community Admin card and public profile work from mobile to desktop", asyn
     if (pathname.endsWith(`/members/${username}`)) {
       requests.push(pathname);
       return route.fulfill({
-        json: envelope({
-          ...author,
-          bio: "Chia sẻ câu chuyện di sản Việt.",
-          joinedAt: "2026-01-01T00:00:00Z",
-          publishedPostCount: 1,
-          followerCount: 0,
-          followingCount: 0,
-          viewerIsFollowing: false,
-          professionalLinks: [],
-        }),
+        json: envelope(member),
       });
     }
     return route.fallback();

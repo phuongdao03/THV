@@ -1,9 +1,17 @@
 import { sendEmailVerification, type User } from "firebase/auth";
 import { ApiError, authApi } from "@/lib/api/client";
+import { emailDestination } from "./safe-destination";
 
-export async function deliverVerificationEmail(user: User): Promise<void> {
+export async function deliverVerificationEmail(
+  user: User,
+  next?: string,
+): Promise<void> {
   try {
-    await authApi.sendFirebaseVerificationEmail(await user.getIdToken());
+    const idToken = await user.getIdToken();
+    const destination = emailDestination(next);
+    if (destination)
+      await authApi.sendFirebaseVerificationEmail(idToken, destination);
+    else await authApi.sendFirebaseVerificationEmail(idToken);
   } catch (error) {
     // Identity/rate-limit errors are authoritative; fallback only on delivery failure.
     if (error instanceof ApiError && error.status < 500 && error.status !== 408)

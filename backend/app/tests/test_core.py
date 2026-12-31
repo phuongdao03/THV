@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 
 from app.core.config import Settings
+from app.core.errors import DomainError
 from app.core.health import HealthService
 from app.core.logging import JsonFormatter
 from app.core.probes import CloudinaryProbe
@@ -482,6 +483,59 @@ def test_validation_error_uses_422_envelope() -> None:
         "item_id",
     ]
     assert "input" not in payload["error"]["details"]["errors"][0]
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_error_response_and_safe_log_share_request_id(
+    status: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = build_app()
+
+    @app.get("/fixture/{item}")
+    async def fail(item: str) -> None:
+        if status == 500:
+            raise RuntimeError(item)
+        raise DomainError(
+            code="FIXTURE_ERROR",
+            message="Try later.",
+            status_code=status,
+            details={"retry_after_seconds": 17} if status == 429 else {},
+        )
+
+    request_id = UUID("a89ccf4d35754ff7b624445163e04892")
+    logger = logging.getLogger("app")
+    logger.addHandler(caplog.handler)
+    try:
+        response = get(
+            app,
+            "/fixture/private-item?query=private-query",
+            headers={
+                "X-Request-ID": request_id.hex,
+                "Cookie": "fixture=private-cookie",
+            },
+            raise_app_exceptions=False,
+        )
+    finally:
+        logger.removeHandler(caplog.handler)
+
+    assert response.status_code == status
+    assert response.headers["X-Request-ID"] == str(request_id)
+    error = response.json()["error"]
+    assert error["request_id"] == str(request_id)
+    if status == 429:
+        assert error["details"]["retry_after_seconds"] == 17
+
+    formatter = JsonFormatter(service="backend", environment="local")
+    records = [
+        formatter.format(record)
+        for record in caplog.records
+        if getattr(record, "request_id", None) == str(request_id)
+    ]
+    assert len(records) == 1
+    assert json.loads(records[0])["status_code"] == status
+    for marker in ("private-item", "private-query", "private-cookie", "Traceback"):
+        assert marker not in records[0]
+        assert marker not in response.text
 
 
 def test_unhandled_error_does_not_expose_internal_details() -> None:

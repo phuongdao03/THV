@@ -1,15 +1,27 @@
 import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+import app.main  # noqa: F401 - register foreign-key targets for publication fixtures
+from app.db.base import Base
 from app.modules.blockchain.models import CertificateStatus
-from app.modules.historical_nominations.models import HistoricalArchiveStatus
-from app.modules.media.models import MediaEncryptionStatus, MediaStatus
+from app.modules.dossiers.models import Category
+from app.modules.historical_nominations.models import (
+    HistoricalArchiveStatus,
+    HistoricalMediaKind,
+    HistoricalMediaLink,
+    HistoricalNomination,
+    HistoricalSourceKind,
+    HistoricalSubjectType,
+)
+from app.modules.media.models import MediaAsset, MediaEncryptionStatus, MediaStatus
 from app.modules.public.errors import PublicWorkNotFoundError
 from app.modules.public.media_delivery import (
     PublicMediaDeliveryService,
@@ -18,9 +30,141 @@ from app.modules.public.media_delivery import (
 from app.modules.public.models import (
     DerivativeStatus,
     PublicationStatus,
+    PublicMediaKind,
+    PublicWork,
+    PublicWorkMedia,
     PublicWorkVisibility,
     VideoQualityProfile,
 )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "public",
+        "unlisted",
+        "private",
+        "hidden",
+        "deleted",
+        "consent",
+        "detached",
+        "rejected",
+        "quarantined",
+    ],
+)
+def test_cover_rechecks_publication_after_read(tmp_path: Path, change: str) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine(
+            f"sqlite+aiosqlite:///{(tmp_path / 'cover.db').as_posix()}"
+        )
+        async with engine.begin() as connection:
+            await connection.run_sync(Base.metadata.create_all)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        owner = uuid4()
+        category = Category(id=uuid4(), code="ART", name="Art", slug="art")
+        record = HistoricalNomination(
+            id=uuid4(),
+            code="HIST-COVER",
+            subject_type=HistoricalSubjectType.PERSON,
+            subject_name="Demo",
+            title="Demo",
+            source_kind=HistoricalSourceKind.ARCHIVE,
+            created_by_user_id=owner,
+        )
+        asset = MediaAsset(
+            id=uuid4(),
+            owner_user_id=owner,
+            cloudinary_public_id="synthetic/cover",
+            resource_type="image",
+            access_mode="authenticated",
+            original_filename="cover.jpg",
+            mime_type="image/jpeg",
+            bytes=1024,
+            status=MediaStatus.ACTIVE,
+            encryption_status=MediaEncryptionStatus.NOT_REQUIRED,
+        )
+        consent = HistoricalMediaLink(
+            nomination_id=record.id,
+            media_asset_id=asset.id,
+            media_kind=HistoricalMediaKind.PHOTO,
+            display_order=0,
+            public_candidate=True,
+            attached_by_user_id=owner,
+        )
+        work = PublicWork(
+            id=uuid4(),
+            owner_user_id=owner,
+            historical_nomination_id=record.id,
+            category_id=category.id,
+            thumbnail_media_id=asset.id,
+            slug="cover",
+            title="Demo",
+            short_description="Demo",
+            publication_status=PublicationStatus.PUBLISHED,
+            visibility=PublicWorkVisibility.PUBLIC,
+            published_at=datetime.now(UTC),
+        )
+        relation = PublicWorkMedia(
+            id=uuid4(),
+            public_work_id=work.id,
+            media_asset_id=asset.id,
+            media_kind=PublicMediaKind.IMAGE,
+            sort_order=0,
+            derivative_status=DerivativeStatus.READY,
+            derivative_url="https://example.invalid/cover.jpg",
+        )
+        async with factory.begin() as writer:
+            writer.add_all([category, record, asset, consent, work, relation])
+
+        async def read(*args: object) -> bytes:
+            async with factory.begin() as writer:
+                if change == "detached":
+                    await writer.delete(relation)
+                elif change == "consent":
+                    writer.add(consent)
+                    consent.public_candidate = False
+                elif change in {"rejected", "quarantined"}:
+                    writer.add(asset)
+                    asset.status = MediaStatus[change.upper()]
+                elif change == "deleted":
+                    writer.add(asset)
+                    asset.deleted_at = datetime.now(UTC)
+                elif change == "hidden":
+                    writer.add(work)
+                    work.publication_status = PublicationStatus.HIDDEN
+                else:
+                    writer.add(work)
+                    work.visibility = PublicWorkVisibility[change.upper()]
+            return b"source"
+
+        try:
+            async with factory() as session:
+                with (
+                    patch(
+                        "app.modules.public.media_delivery.read_retained_content",
+                        side_effect=read,
+                    ) as reader,
+                    patch(
+                        "app.modules.public.media_delivery.crop_cover",
+                        return_value=b"cover",
+                    ),
+                ):
+                    service = PublicMediaDeliveryService(session, MagicMock(), None)
+                    if change in {"public", "unlisted"}:
+                        response = await service.deliver(
+                            work.id, relation.id, None, None, cover=True
+                        )
+                        assert response.body == b"cover"
+                    else:
+                        with pytest.raises(PublicWorkNotFoundError):
+                            await service.deliver(
+                                work.id, relation.id, None, None, cover=True
+                            )
+                    reader.assert_awaited_once()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("blocked", [None, "private", "unapproved", "document"])
@@ -161,10 +305,14 @@ def test_encrypted_video_poster_delivers_real_frame_without_upload(
             public_work_id=work_id,
             derivative_status=derivative_status,
             poster_ready=False,
+            duration_ms=None,
         )
         asset = SimpleNamespace(
             id=uuid4(),
             sha256=uuid4().hex,
+            cloudinary_public_id="demo/encrypted",
+            resource_type="video",
+            duration_ms=None,
             status=MediaStatus.ACTIVE,
             deleted_at=None,
             access_mode="authenticated",
@@ -219,7 +367,7 @@ def test_encrypted_video_poster_delivers_real_frame_without_upload(
                 work_id, uuid4(), None, None, poster=True
             )
             assert cached.body == jpeg_frame
-            assert cached.headers["cache-control"] == "private, max-age=300"
+            assert cached.headers["cache-control"] == "private, no-store"
             assert reader.await_count == 1
             relation.poster_ready = False
             relation.derivative_status = DerivativeStatus.READY
@@ -231,6 +379,7 @@ def test_encrypted_video_poster_delivers_real_frame_without_upload(
                 work_id, uuid4(), None, None, poster=True, poster_time_ms=8000
             )
             assert preview.status_code == 307
+            assert preview.headers["cache-control"] == "private, no-store"
             assert preview.headers["location"] == (
                 "https://res.cloudinary.com/demo/video/upload/"
                 "so_8,c_limit,w_960,q_auto/public-video.jpg"
@@ -249,6 +398,86 @@ def test_encrypted_video_poster_delivers_real_frame_without_upload(
                     work_id, uuid4(), None, "bytes=0-2"
                 )
             assert reader.await_count == 1
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("poster", "change"),
+    [
+        (False, "provider"),
+        (False, "resource"),
+        (False, "width"),
+        (False, "quality"),
+        (True, "url"),
+        (True, "processing"),
+        (True, "frame"),
+        (True, "stored"),
+        (True, "duration"),
+        (True, "stable"),
+        (False, "stable"),
+    ],
+)
+def test_redirect_matches_refreshed_media(poster: bool, change: str) -> None:
+    async def exercise() -> None:
+        asset = MediaAsset(
+            id=uuid4(),
+            mime_type="video/mp4",
+            resource_type="video",
+            cloudinary_public_id="demo/first",
+            encryption_status=MediaEncryptionStatus.LEGACY_UNENCRYPTED,
+            sha256="a" * 64,
+        )
+        relation = PublicWorkMedia(
+            derivative_status=DerivativeStatus.READY,
+            derivative_url="https://res.cloudinary.com/demo/video/upload/first.mp4",
+            video_max_width=1280,
+            video_quality_profile=VideoQualityProfile.BALANCED,
+            poster_ready=False,
+            duration_ms=8000,
+        )
+        gateway = MagicMock()
+        gateway.create_signed_delivery_url.return_value = "https://example.invalid/demo"
+        service = PublicMediaDeliveryService(MagicMock(), gateway, None)
+
+        def lookup(
+            *args: object, refresh: bool = False, **kwargs: object
+        ) -> tuple[PublicWorkMedia, MediaAsset]:
+            # populate_existing updates the same two ORM objects in place.
+            if refresh:
+                if change == "provider":
+                    asset.cloudinary_public_id = "demo/second"
+                elif change == "resource":
+                    asset.resource_type = "raw"
+                elif change == "width":
+                    relation.video_max_width = 640
+                elif change == "quality":
+                    relation.video_quality_profile = VideoQualityProfile.DATA_SAVER
+                elif change == "url":
+                    relation.derivative_url = None
+                elif change == "processing":
+                    relation.derivative_status = DerivativeStatus.PROCESSING
+                elif change == "frame":
+                    relation.poster_time_ms = 4000
+                elif change == "stored":
+                    relation.poster_ready = True
+                elif change == "duration":
+                    relation.duration_ms = 4000
+            return relation, asset
+
+        with patch.object(
+            service, "_authorized_media", side_effect=lookup
+        ) as authorize:
+            delivery = service.deliver(uuid4(), uuid4(), None, None, poster=poster)
+            if change == "stable":
+                response = await delivery
+                assert response.status_code == 307
+                assert response.headers["cache-control"] == "private, no-store"
+            else:
+                with pytest.raises(PublicWorkNotFoundError):
+                    await delivery
+            assert authorize.await_count == 2
+            assert gateway.create_signed_delivery_url.call_count == (0 if poster else 1)
 
     asyncio.run(exercise())
 

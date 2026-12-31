@@ -3106,7 +3106,11 @@ class HrService:
                     .join(Employee, Employee.id == LeaveRequest.employee_id)
                     .join(Department, Department.id == Employee.department_id)
                     .where(*criteria)
-                    .order_by(LeaveRequest.created_at.desc(), Employee.full_name)
+                    .order_by(
+                        LeaveRequest.created_at.desc(),
+                        Employee.full_name,
+                        LeaveRequest.id,
+                    )
                     .offset((page - 1) * page_size)
                     .limit(page_size)
                 )
@@ -3495,7 +3499,11 @@ class HrService:
                     .join(Employee, Employee.id == OvertimeRequest.employee_id)
                     .join(Department, Department.id == Employee.department_id)
                     .where(*criteria)
-                    .order_by(OvertimeRequest.created_at.desc(), Employee.full_name)
+                    .order_by(
+                        OvertimeRequest.created_at.desc(),
+                        Employee.full_name,
+                        OvertimeRequest.id,
+                    )
                     .offset((page - 1) * page_size)
                     .limit(page_size)
                 )

@@ -118,11 +118,18 @@ function CommissionRow({ item }: { item: AffiliateCommission }) {
   );
 }
 
+// Match the local calendar used by the earned date in CommissionRow.
+function earnedMonth(item: AffiliateCommission) {
+  const date = new Date(item.earnedAt);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
 export function AffiliateWorkspace() {
   const user = useAuthUser();
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [copyError, setCopyError] = useState(false);
   const [commissionFilter, setCommissionFilter] = useState("");
+  const [monthFilter, setMonthFilter] = useState("");
   const isEligible =
     Boolean(user?.roles.includes("USER")) &&
     !user?.roles.some((role) => ["MODERATOR", "SUPER_ADMIN"].includes(role));
@@ -149,9 +156,13 @@ export function AffiliateWorkspace() {
   if (commissionFilter && !commissionStatuses.includes(commissionFilter)) {
     commissionStatuses.push(commissionFilter);
   }
-  const visibleCommissions = commissionFilter
-    ? recentCommissions.filter((item) => item.status === commissionFilter)
-    : recentCommissions;
+  const months = new Set(recentCommissions.map(earnedMonth));
+  if (monthFilter) months.add(monthFilter);
+  const visibleCommissions = recentCommissions.filter(
+    (item) =>
+      (!commissionFilter || item.status === commissionFilter) &&
+      (!monthFilter || earnedMonth(item) === monthFilter),
+  );
 
   if (!isEligible) {
     return (
@@ -447,23 +458,43 @@ export function AffiliateWorkspace() {
               Tải lại
             </button>
           </div>
-        ) : recentCommissions.length || commissionFilter ? (
+        ) : recentCommissions.length || commissionFilter || monthFilter ? (
           <>
-            <label className="grid max-w-xs gap-2 text-sm font-semibold">
-              Trạng thái hoa hồng
-              <SelectControl
-                className="min-h-11 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-3"
-                onChange={(event) => setCommissionFilter(event.target.value)}
-                value={commissionFilter}
-              >
-                <option value="">Tất cả trạng thái</option>
-                {commissionStatuses.map((status) => (
-                  <option key={status} value={status}>
-                    {commissionStatusLabel(status)}
-                  </option>
-                ))}
-              </SelectControl>
-            </label>
+            <div className="grid gap-3 sm:grid-cols-2 max-w-2xl">
+              <label className="grid gap-2 text-sm font-semibold">
+                Trạng thái hoa hồng
+                <SelectControl
+                  className="min-h-11 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-3"
+                  onChange={(event) => setCommissionFilter(event.target.value)}
+                  value={commissionFilter}
+                >
+                  <option value="">Tất cả trạng thái</option>
+                  {commissionStatuses.map((status) => (
+                    <option key={status} value={status}>
+                      {commissionStatusLabel(status)}
+                    </option>
+                  ))}
+                </SelectControl>
+              </label>
+              <label className="grid gap-2 text-sm font-semibold">
+                Tháng ghi nhận
+                <SelectControl
+                  className="min-h-11 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-3"
+                  onChange={(event) => setMonthFilter(event.target.value)}
+                  value={monthFilter}
+                >
+                  <option value="">Tất cả các tháng</option>
+                  {Array.from(months)
+                    .sort()
+                    .reverse()
+                    .map((month) => (
+                      <option key={month} value={month}>
+                        {month.split("-").reverse().join("/")}
+                      </option>
+                    ))}
+                </SelectControl>
+              </label>
+            </div>
             <p className="text-xs text-[var(--theme-muted)]">
               Bộ lọc áp dụng cho tối đa 50 khoản gần nhất.
             </p>
@@ -474,7 +505,7 @@ export function AffiliateWorkspace() {
                 ))}
               </ul>
             ) : (
-              <p role="status">Không có khoản gần đây ở trạng thái này.</p>
+              <p role="status">Không có khoản phù hợp với bộ lọc.</p>
             )}
           </>
         ) : (

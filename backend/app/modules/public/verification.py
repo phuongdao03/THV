@@ -235,28 +235,43 @@ class PublicVerificationService:
 
     async def verify_token(self, token: str) -> VerificationView:
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        context = await self._find_by_token(token_hash)
-        return await self._complete(
-            await self._verify(context),
-            context=context,
-            lookup_type="token",
-        )
+        return await self._lookup(self._find_by_token, token_hash, "token")
 
     async def verify_number(self, certificate_number: str) -> VerificationView:
-        context = await self._find_by_number(certificate_number.strip().upper())
-        return await self._complete(
-            await self._verify(context),
-            context=context,
-            lookup_type="certificate_number",
+        return await self._lookup(
+            self._find_by_number,
+            certificate_number.strip().upper(),
+            "certificate_number",
         )
 
     async def verify_transaction(self, transaction_hash: str) -> VerificationView:
-        context = await self._find_by_transaction(transaction_hash.strip().lower())
-        return await self._complete(
-            await self._verify(context),
-            context=context,
-            lookup_type="transaction_hash",
+        return await self._lookup(
+            self._find_by_transaction,
+            transaction_hash.strip().lower(),
+            "transaction_hash",
         )
+
+    async def _lookup(
+        self, find: ContextFinder, key: str, lookup_type: str
+    ) -> VerificationView:
+        original = await find(key)
+        current = None
+        record = None
+        if original is not None:
+            record = await self._read_proof(original)
+            # The local status or gallery link can change during any cache or
+            # gateway await. Never apply a proof to a replacement version.
+            latest = await find(key)
+            if (
+                latest is not None
+                and latest.certificate_id == original.certificate_id
+                and latest.version == original.version
+                and latest.dossier_id == original.dossier_id
+                and latest.proof_version == original.proof_version
+            ):
+                current = latest
+        result = self._project(current, record)
+        return await self._complete(result, context=current, lookup_type=lookup_type)
 
     async def _complete(
         self,
@@ -275,62 +290,68 @@ class PublicVerificationService:
         await self._audit_session.commit()
         return result
 
-    async def _verify(
-        self,
-        context: VerificationContext | None,
-    ) -> VerificationView:
-        now = datetime.now(UTC)
-        if context is None:
-            return VerificationView(
-                status=VerificationStatus.NOT_FOUND,
-                checked_at=now,
-            )
-        signer_wallet_address = context.signer_wallet_address
-        network_available = True
+    async def _read_proof(self, context: VerificationContext) -> THVProofRecord | None:
+        asset_id = derive_thv_asset_id(context.dossier_id)
+        cache_key = f"{asset_id.hex()}:v{context.proof_version}"
         try:
-            canonical_metadata = {
-                key: value
-                for key, value in context.metadata.items()
-                if key != "rendition"
-            }
-            metadata_hash = hashlib.sha256(
-                CertificateMetadataBuilder.canonical_bytes(canonical_metadata)
-            ).hexdigest()
-            dossier_hash = snapshot_sha256(context.dossier_snapshot)
-            local_integrity_matches = (
-                metadata_hash == context.metadata_hash.lower()
-                and dossier_hash == context.dossier_hash.lower()
-            )
-            asset_id = derive_thv_asset_id(context.dossier_id)
-            cache_key = f"{asset_id.hex()}:v{context.proof_version}"
             record = (
                 await self._cache.get(cache_key) if self._cache is not None else None
             )
             if record is None:
                 record = await self._gateway.get_proof(asset_id, context.proof_version)
         except BlockchainGatewayError:
-            # Local revocation remains authoritative when the proof network is
-            # temporarily unavailable. The chain only records dossier proofs.
-            status = (
+            return None
+        if (
+            self._cache is not None
+            and self._status(context, record, datetime.now(UTC))
+            is VerificationStatus.VALID
+        ):
+            await self._cache.set(cache_key, record)
+        return record
+
+    @staticmethod
+    def _status(
+        context: VerificationContext, record: THVProofRecord | None, now: datetime
+    ) -> VerificationStatus:
+        if record is None:
+            # Local revocation is authoritative even if the proof network is down.
+            return (
                 VerificationStatus.REVOKED
                 if context.certificate_status is CertificateStatus.REVOKED
                 else VerificationStatus.PENDING
             )
-            network_available = False
-        else:
-            signer_wallet_address = record.signer or signer_wallet_address
-            status = VerificationEvaluator.evaluate(
-                local_status=context.certificate_status,
-                local_dossier_hash=dossier_hash,
-                proof_version=context.proof_version,
-                expires_at=context.expires_at,
-                chain_record=record,
-                now=now,
-            )
-            if status is VerificationStatus.VALID and not local_integrity_matches:
-                status = VerificationStatus.MISMATCH
-            if status is VerificationStatus.VALID and self._cache is not None:
-                await self._cache.set(cache_key, record)
+        dossier_hash = snapshot_sha256(context.dossier_snapshot)
+        status = VerificationEvaluator.evaluate(
+            local_status=context.certificate_status,
+            local_dossier_hash=dossier_hash,
+            proof_version=context.proof_version,
+            expires_at=context.expires_at,
+            chain_record=record,
+            now=now,
+        )
+        if status is not VerificationStatus.VALID:
+            return status
+        metadata = {k: v for k, v in context.metadata.items() if k != "rendition"}
+        metadata_hash = hashlib.sha256(
+            CertificateMetadataBuilder.canonical_bytes(metadata)
+        ).hexdigest()
+        if (
+            metadata_hash != context.metadata_hash.lower()
+            or dossier_hash != context.dossier_hash.lower()
+        ):
+            return VerificationStatus.MISMATCH
+        return status
+
+    def _project(
+        self, context: VerificationContext | None, record: THVProofRecord | None
+    ) -> VerificationView:
+        now = datetime.now(UTC)
+        if context is None:
+            return VerificationView(status=VerificationStatus.NOT_FOUND, checked_at=now)
+        status = self._status(context, record, now)
+        signer_wallet_address = (
+            record.signer if record else None
+        ) or context.signer_wallet_address
         return VerificationView(
             status=status,
             checked_at=now,
@@ -358,7 +379,7 @@ class PublicVerificationService:
             issuer_label="Đề cử Tinh Hoa Việt",
             signer_wallet_address=signer_wallet_address,
             event_name="ProofRecorded",
-            network_available=network_available,
+            network_available=record is not None,
             recognized_subject=context.recognized_subject,
             documents=public_evidence_proofs(context.metadata),
             public_work_slug=context.public_work_slug,

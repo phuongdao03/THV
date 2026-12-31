@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, RefreshCw } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { hrModeratorDashboardApi } from "@/lib/api/client";
 import { useAuthUser } from "@/lib/auth/user-context";
@@ -88,12 +88,12 @@ export function ModeratorHrDashboardSummary() {
           Quản trị viên cấp cao cần liên kết hồ sơ nhân sự với tài khoản này
           trước khi bạn có thể sử dụng chấm công, nghỉ phép và tăng ca.
         </p>
-        <Link
+        <IntentLink
           className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-[var(--theme-border)] px-4 text-sm font-bold text-[var(--theme-text)] hover:bg-[var(--theme-elevated)]"
           href="/help#employee"
         >
           Xem cách hoàn tất thiết lập nhân sự
-        </Link>
+        </IntentLink>
       </section>
     );
   }
@@ -147,7 +147,7 @@ export function ModeratorHrDashboardSummary() {
       </div>
 
       <div className="workspace-summary-list mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Link
+        <IntentLink
           className="group min-w-0 min-h-32 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] p-4 transition-colors hover:border-[var(--theme-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-text)]"
           href="/attendance"
         >
@@ -179,8 +179,8 @@ export function ModeratorHrDashboardSummary() {
             {attendance.actionLabel}
             <ArrowRight aria-hidden="true" className="size-4" />
           </span>
-        </Link>
-        <Link
+        </IntentLink>
+        <IntentLink
           className="group min-w-0 min-h-32 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] p-4 transition-colors hover:border-[var(--theme-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-text)]"
           href="/leave"
         >
@@ -190,8 +190,8 @@ export function ModeratorHrDashboardSummary() {
           <p className="mt-3 text-sm font-semibold text-[var(--theme-muted)]">
             Yêu cầu nghỉ phép đang chờ
           </p>
-        </Link>
-        <Link
+        </IntentLink>
+        <IntentLink
           className="group min-w-0 min-h-32 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] p-4 transition-colors hover:border-[var(--theme-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-text)]"
           href="/overtime"
         >
@@ -201,7 +201,7 @@ export function ModeratorHrDashboardSummary() {
           <p className="mt-3 text-sm font-semibold text-[var(--theme-muted)]">
             Yêu cầu tăng ca đang chờ
           </p>
-        </Link>
+        </IntentLink>
       </div>
     </section>
   );

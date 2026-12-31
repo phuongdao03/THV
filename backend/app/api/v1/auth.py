@@ -287,6 +287,7 @@ async def send_firebase_verification_email(
 ) -> SuccessEnvelope[RegistrationAcceptedData]:
     await service.send(
         id_token=payload.id_token,
+        destination=payload.next,
         client_ip=request.client.host if request.client is not None else "unknown",
     )
     return SuccessEnvelope(

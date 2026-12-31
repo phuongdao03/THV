@@ -7,18 +7,21 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import Settings
 from app.db.base import Base
 from app.main import create_application
 from app.modules.dossiers.models import Category
+from app.modules.engagement.models import PublicShareLink
 from app.modules.engagement.qr_service import QrShareLinkService
 from app.modules.public.dependencies import (
     enforce_public_engagement_rate_limit,
     enforce_public_rate_limit,
     get_public_catalog,
 )
+from app.modules.public.errors import PublicWorkNotFoundError
 from app.modules.public.models import (
     PublicationStatus,
     PublicWork,
@@ -47,6 +50,9 @@ class CapturingRenderer:
 
 
 class StubShareLinks:
+    async def is_current(self, token: str, work_id: UUID) -> bool:
+        return token == "opaque-share-token"
+
     async def token_for_work(self, _public_work_id: UUID) -> str:
         return "opaque-share-token"
 
@@ -162,6 +168,94 @@ def test_qr_uses_opaque_payload_and_rejects_non_public_work(tmp_path: Path) -> N
             assert renderer.payloads == [rendered.payload]
             assert await service.render("suspended") is None
         await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("stage", ["render", "redirect"])
+@pytest.mark.parametrize(
+    "state", ["public", "hidden", "private", "unlisted", "revoked"]
+)
+def test_share_checks_link_and_work_after_wait(
+    tmp_path: Path, stage: str, state: str
+) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine(
+            f"sqlite+aiosqlite:///{(tmp_path / 'qr.db').as_posix()}"
+        )
+        async with engine.begin() as connection:
+            await connection.run_sync(
+                Base.metadata.create_all,
+                tables=[
+                    Category.__table__,
+                    PublicWork.__table__,
+                    PublicShareLink.__table__,
+                ]
+                if stage == "redirect"
+                else None,
+            )
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        category_id = uuid4()
+        work = _work(
+            category_id,
+            slug="share",
+            visibility=PublicWorkVisibility.PUBLIC,
+            status=PublicationStatus.PUBLISHED,
+        )
+        async with factory.begin() as session:
+            session.add_all(
+                [Category(id=category_id, code="ART", name="Art", slug="art"), work]
+            )
+
+        async def transition() -> None:
+            async with factory.begin() as writer:
+                if state == "revoked":
+                    link = await writer.scalar(select(PublicShareLink))
+                    assert link is not None
+                    link.revoked_at = datetime.now(UTC)
+                else:
+                    current = await writer.get(PublicWork, work.id)
+                    assert current is not None
+                    if state == "hidden":
+                        current.publication_status = PublicationStatus.HIDDEN
+                    else:
+                        current.visibility = PublicWorkVisibility[state.upper()]
+
+        class Scans:
+            async def accept(self, *, visitor: str, public_work_id: str) -> bool:
+                await transition()
+                return False
+
+        class Links(QrShareLinkService):
+            async def token_for_work(self, public_work_id: UUID) -> str:
+                token = await super().token_for_work(public_work_id)
+                if stage == "render":
+                    await transition()
+                return token
+
+        try:
+            async with factory() as reader:
+                links = Links(reader, scans=Scans(), token_secret="synthetic")
+                if stage == "render":
+                    service = PublicQrCodeService(
+                        reader,
+                        public_base_url="https://example.invalid",
+                        allow_local_http=False,
+                        share_links=links,
+                    )
+                    rendered = await service.render(str(work.id))
+                    assert (rendered is not None) == (state == "public")
+                else:
+                    token = await links.token_for_work(work.id)
+                    if state == "public":
+                        assert await links.resolve_redirect(
+                            token, visitor="demo"
+                        ) == str(work.id)
+                    else:
+                        with pytest.raises(PublicWorkNotFoundError):
+                            await links.resolve_redirect(token, visitor="demo")
+        finally:
+            await engine.dispose()
 
     asyncio.run(exercise())
 

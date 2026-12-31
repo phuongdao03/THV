@@ -127,7 +127,7 @@ describe("RegisterForm", () => {
     const sendEmail = vi
       .spyOn(authApi, "sendFirebaseVerificationEmail")
       .mockResolvedValue({ message: "sent" });
-    render(<RegisterForm />);
+    render(<RegisterForm next="/community/mine?status=DRAFT&page=2" />);
 
     await userEvent.type(screen.getByLabelText("Tên hiển thị"), "Minh Anh");
     await userEvent.type(screen.getByLabelText("Username"), "MinhAnh_03");
@@ -158,7 +158,10 @@ describe("RegisterForm", () => {
       "owner@cnsgroup.vn",
       "correct horse battery staple",
     );
-    expect(sendEmail).toHaveBeenCalledWith("firebase-test-token");
+    expect(sendEmail).toHaveBeenCalledWith(
+      "firebase-test-token",
+      "/community/mine?status=DRAFT&page=2",
+    );
     expect(
       JSON.parse(
         localStorage.getItem("thv:signup-profile:firebase-user-1") ?? "null",

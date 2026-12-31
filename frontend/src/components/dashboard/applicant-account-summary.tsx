@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { notificationKeys } from "@/lib/notification-query-keys";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { notificationApi, walletApi } from "@/lib/api/client";
 import { formatVnd, walletKey } from "@/lib/wallet/summary";
 
@@ -62,12 +62,12 @@ export function ApplicantAccountSummary({ userId }: { userId: string }) {
             Đang tải số dư…
           </p>
         )}
-        <Link
+        <IntentLink
           href="/wallet"
           className="mt-2 inline-flex min-h-11 items-center text-sm font-bold underline"
         >
           Mở ví và nạp tiền
-        </Link>
+        </IntentLink>
       </div>
       <div className="min-w-0 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] p-4">
         <h2 className="text-sm font-bold text-[var(--theme-muted)]">
@@ -99,12 +99,12 @@ export function ApplicantAccountSummary({ userId }: { userId: string }) {
             Đang tải thông báo…
           </p>
         )}
-        <Link
+        <IntentLink
           href="/notifications"
           className="mt-2 inline-flex min-h-11 items-center text-sm font-bold underline"
         >
           Xem thông báo
-        </Link>
+        </IntentLink>
       </div>
     </section>
   );

@@ -3699,20 +3699,6 @@ html[data-theme="dark"] .public-home {
   color: var(--theme-muted);
 }
 
-.verification-panel {
-  color: var(--theme-text);
-}
-
-.verification-panel .text-white,
-.verification-panel .text-slate-200 {
-  color: var(--theme-text);
-}
-
-.verification-panel .text-slate-300,
-.verification-panel .text-slate-400 {
-  color: var(--theme-muted);
-}
-
 /* Certificate actions keep their own contrast in both page themes. */
 .digital-certificate__header {
   container-type: inline-size;
@@ -3841,42 +3827,6 @@ html[data-theme="dark"] .public-home {
   font-size: clamp(1.55rem, 3.3vw, 2.55rem);
   font-weight: 700;
   line-height: 1.28;
-}
-
-.verification-panel .border-white\/10,
-.verification-panel .border-white\/15 {
-  border-color: var(--theme-border);
-}
-
-.verification-control {
-  border-color: var(--theme-border);
-  background: var(--theme-elevated);
-  color: var(--theme-text);
-}
-
-.verification-control::placeholder {
-  color: color-mix(in srgb, var(--theme-muted) 78%, transparent);
-}
-
-.verification-panel .verification-submit {
-  color: white;
-}
-
-html[data-theme="light"] .verification-panel .text-gold-300 {
-  color: #8a6511;
-}
-
-html[data-theme="light"] .verification-panel .text-red-200,
-html[data-theme="light"] .verification-panel .text-red-300 {
-  color: #9f1d1d;
-}
-
-html[data-theme="light"] .verification-panel .text-amber-300 {
-  color: #765000;
-}
-
-html[data-theme="light"] .verification-panel .text-emerald-300 {
-  color: #12653a;
 }
 
 .public-home {
@@ -9897,7 +9847,7 @@ html[data-theme="light"] .public-home .registry-search input::placeholder {
 /* Editorial page motion: one restrained entrance instead of independently
    animated cards. Transform and opacity keep scrolling smooth on mobile. */
 .project-guide > main,
-.install-guide > main,
+.install-guide__content,
 .digital-certificate {
   animation: editorial-page-enter var(--duration-fast) var(--ease-smooth-out)
     both;
@@ -10003,7 +9953,7 @@ html[data-theme="dark"] .project-guide .guide-cta--primary:hover {
 @media (prefers-reduced-motion: reduce) {
   .project-guide > main,
   .project-guide section,
-  .install-guide > main,
+  .install-guide__content,
   .digital-certificate {
     animation: none !important;
   }
@@ -12930,13 +12880,6 @@ html[data-theme="light"] .public-home .registry-hero__document-link {
   background: color-mix(in srgb, var(--theme-accent) 22%, transparent);
 }
 
-.verification-form .ui-select-control__frame,
-.verification-form .ui-select-control,
-.verification-form #verification-value {
-  width: 100%;
-  min-width: 0;
-}
-
 .page-loading__progress {
   display: block;
   width: 42%;
@@ -12953,14 +12896,6 @@ html[data-theme="light"] .public-home .registry-hero__document-link {
 
   .public-shell--workspace {
     padding-bottom: calc(6.25rem + env(safe-area-inset-bottom));
-  }
-
-  .verification-panel {
-    gap: 1.5rem;
-  }
-
-  .verification-form {
-    padding-block: 1.25rem;
   }
 
   .page-loading {
@@ -13026,7 +12961,51 @@ html[data-theme="light"] .public-home .registry-hero__document-link {
 }
 
 .dashboard-context-header {
+  container: workspace-header / inline-size;
   backdrop-filter: none;
+}
+
+@media (width > 42rem) {
+  .dashboard-context-header__actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  /* The sidebar and enlarged text can leave less room than the viewport suggests. */
+  @container workspace-header (max-width: 40rem) {
+    .dashboard-context-header__title,
+    .dashboard-context-header__install .pwa-install-button__label,
+    .dashboard-context-header__desktop-account
+      button[aria-label]
+      > span:not(.sr-only) {
+      display: none;
+    }
+
+    .dashboard-context-header__actions {
+      width: 100%;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .dashboard-context-header__identity {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .dashboard-context-header__desktop-account {
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .dashboard-context-header__install,
+    .dashboard-context-header__desktop-account button {
+      width: 48px;
+      height: 48px;
+      min-height: 48px;
+      padding: 0;
+      justify-content: center;
+    }
+  }
 }
 
 .dashboard-page-stage

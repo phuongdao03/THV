@@ -13,6 +13,8 @@ const scenarios = [
       "-m",
       "pytest",
       "-q",
+      "-rp",
+      "--color=no",
       "backend/app/tests/test_operational_readiness.py::test_database_outage_blocks_readiness_without_leaking_connection_details",
     ],
   },
@@ -23,6 +25,8 @@ const scenarios = [
       "-m",
       "pytest",
       "-q",
+      "-rp",
+      "--color=no",
       "backend/app/tests/test_engagement.py::test_view_deduplicator_fails_closed_when_redis_is_unavailable",
     ],
   },
@@ -33,6 +37,8 @@ const scenarios = [
       "-m",
       "pytest",
       "-q",
+      "-rp",
+      "--color=no",
       "backend/app/tests/test_blockchain_pipeline.py::test_rpc_failure_is_durable_and_retryable",
     ],
   },
@@ -68,11 +74,16 @@ for (const scenario of scenarios) {
   const scenarioStartedAt = Date.now();
   let exitCode = 0;
   try {
-    await exec(scenario.command, scenario.arguments, {
+    const { stdout } = await exec(scenario.command, scenario.arguments, {
       cwd: resolve(import.meta.dirname, "../.."),
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
       maxBuffer: 1_048_576,
     });
+    // Pytest also exits zero for skipped cases. Require the named test to pass.
+    const expected = "PASSED " + scenario.arguments.at(-1);
+    if (!stdout.replaceAll("\\", "/").split(/\r?\n/).includes(expected)) {
+      exitCode = 1;
+    }
   } catch (error) {
     exitCode = Number.isInteger(error?.code) ? error.code : 1;
   }

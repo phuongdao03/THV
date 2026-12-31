@@ -10,7 +10,7 @@ test("preview public home keeps submission closed and hides internal language", 
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Suy tôn trí tuệ. Lưu truyền di sản.",
+      name: /^Tinh Hoa Việt$/i,
     }),
   ).toBeVisible();
   await expect(

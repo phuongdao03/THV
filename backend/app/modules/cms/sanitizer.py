@@ -8,6 +8,14 @@ ALLOWED_TAGS = frozenset(
 VOID_TAGS = frozenset({"br"})
 
 
+def _allowed_href(href: str) -> bool:
+    try:
+        return urlparse(href).scheme in {"", "http", "https", "mailto"}
+    except ValueError:
+        # A malformed host should only remove the link destination.
+        return False
+
+
 class _Sanitizer(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -23,7 +31,7 @@ class _Sanitizer(HTMLParser):
         safe_attrs = ""
         if tag == "a":
             href = next((value for name, value in attrs if name == "href"), None)
-            if href and urlparse(href).scheme in {"", "http", "https", "mailto"}:
+            if href and _allowed_href(href):
                 safe_attrs = (
                     f' href="{escape(href, quote=True)}" rel="noopener noreferrer"'
                 )

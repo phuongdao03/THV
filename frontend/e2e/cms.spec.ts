@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectOfflineShellOnly, updateWorker } from "./pwa-worker";
 
 test.beforeEach(async ({ context, request }) => {
   const mockPort = process.env.E2E_MOCK_PORT ?? "4010";
@@ -220,4 +221,50 @@ test("public work stays readable without horizontal scrolling on phones", async 
         .toBe(1);
     }
   }
+});
+
+test("worker update preserves a saved CMS draft through offline reload", async ({
+  page,
+  context,
+}) => {
+  const title = "Bản nháp ngoại tuyến";
+  const body = "Nội dung chỉ xem sau khi kết nối lại";
+  await page.goto("/admin/content");
+  const posts = page.getByRole("button", { name: "Bài viết", exact: true });
+  await posts.click();
+  await page.getByLabel("Tiêu đề", { exact: true }).fill(title);
+  await page.getByLabel("Đường dẫn công khai").fill("ban-nhap-ngoai-tuyen");
+  await page.getByLabel("Nội dung HTML giới hạn").fill(`<p>${body}</p>`);
+  await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/works");
+  await updateWorker(other, page);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expectOfflineShellOnly(page);
+  try {
+    await context.setOffline(true);
+    const response = await page.reload();
+    expect(response?.fromServiceWorker()).toBe(true);
+    await expect(
+      page.getByRole("heading", { name: "Bạn đang ngoại tuyến" }),
+    ).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(title);
+    await expect(page.locator("body")).not.toContainText(body);
+  } finally {
+    await context.setOffline(false);
+  }
+  const restored = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/admin/cms/posts" &&
+      response.request().method() === "GET",
+  );
+  await page.reload();
+  await posts.click();
+  expect((await restored).ok()).toBe(true);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
+  await expect(page.getByText("DRAFT", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Xem trước" }).click();
+  await expect(page.getByText(body, { exact: true })).toBeVisible();
+  await expectOfflineShellOnly(page);
 });

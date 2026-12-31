@@ -5,7 +5,6 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { PublicContentReportDialog } from "@/components/public/public-content-report-dialog";
 import { emitPublicWorkAction } from "@/lib/analytics/public-work-actions";
 import { publicApi } from "@/lib/api/client";
 import type { PublicWorkDetail } from "@/lib/api/types";
@@ -17,12 +16,13 @@ export function canonicalBrowserWorkUrl(slug: string, origin: string): string {
 
 export function PublicWorkShareControls({
   detail,
+  onReport,
 }: {
   detail: PublicWorkDetail;
+  onReport: () => void;
 }) {
   const [status, setStatus] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
   const canonicalUrl = () =>
     canonicalBrowserWorkUrl(detail.canonicalSlug, window.location.origin);
   const recordShare = (channel: "NATIVE" | "COPY_LINK") => {
@@ -98,7 +98,7 @@ export function PublicWorkShareControls({
             workId: detail.id,
             slug: detail.slug,
           });
-          setReportOpen(true);
+          onReport();
         }}
         variant="ghost"
       >
@@ -109,12 +109,6 @@ export function PublicWorkShareControls({
       </p>
       {qrOpen ? (
         <QrDialog detail={detail} onClose={() => setQrOpen(false)} />
-      ) : null}
-      {reportOpen ? (
-        <PublicContentReportDialog
-          detail={detail}
-          onClose={() => setReportOpen(false)}
-        />
       ) : null}
     </section>
   );

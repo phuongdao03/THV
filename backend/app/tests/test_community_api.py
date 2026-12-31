@@ -5,10 +5,11 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from redis.asyncio import Redis
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -43,8 +44,10 @@ from app.modules.community.models import (
     CommunityPost,
     CommunityPostMedia,
     CommunityPostStatus,
+    CommunityPostTag,
     CommunityProfile,
     CommunityReport,
+    CommunityTag,
 )
 from app.modules.community.rate_limit import (
     enforce_community_content_write_rate_limit,
@@ -355,6 +358,51 @@ def _moderation_logs(
     return asyncio.run(query())
 
 
+def test_tagged_feed_batches_queries_across_page_sizes(tmp_path: Path) -> None:
+    test_app = CommunityTestApp(tmp_path)
+
+    async def seed() -> None:
+        tags = [CommunityTag(name=f"Tag {i}", slug=f"tag-{i}") for i in range(10)]
+        async with test_app.sessions.begin() as session:
+            for i in range(50):
+                session.add(
+                    CommunityPost(
+                        author_user_id=OWNER_ID,
+                        category_id=CATEGORY_ID,
+                        title=f"Post {i}",
+                        slug=f"post-{i}",
+                        content="Tagged post",
+                        excerpt="Tagged post",
+                        status=CommunityPostStatus.PUBLISHED,
+                        published_at=NOW,
+                        tag_relations=[CommunityPostTag(tag=tag) for tag in tags],
+                    )
+                )
+
+    try:
+        asyncio.run(seed())
+        queries = 0
+
+        @event.listens_for(test_app.engine.sync_engine, "before_cursor_execute")
+        def count_queries(*args: object) -> None:
+            nonlocal queries
+            queries += 1
+
+        path = "/api/v1/community/posts"
+        for size in (1, 20, 50):
+            queries = 0
+            response = test_app.client.get(path, params={"pageSize": size})
+            assert response.status_code == 200
+            items = response.json()["data"]
+            assert len(items) == size
+            assert all(len(item["tags"]) == 10 for item in items)
+            # Count, posts, media, tag associations and tags.
+            assert 0 < queries <= 5
+        assert test_app.client.get(path, params={"pageSize": 100}).status_code == 422
+    finally:
+        test_app.close()
+
+
 def test_public_categories_feed_and_detail_filter_status_and_private_fields(
     tmp_path: Path,
 ) -> None:
@@ -467,17 +515,123 @@ def test_public_categories_feed_and_detail_filter_status_and_private_fields(
             "membershipTier": "MEMBER",
         }
 
-        for status in (
+        for suffix in (
             "draft",
             "pending",
             "rejected",
             "hidden",
             "deleted",
         ):
-            hidden = test_app.client.get(f"/api/v1/community/posts/private-{status}")
+            hidden = test_app.client.get(f"/api/v1/community/posts/private-{suffix}")
             assert hidden.status_code == 404
     finally:
         test_app.close()
+
+
+def test_chat_notification_query_is_filtered_on_list_and_mark_read(
+    tmp_path: Path,
+) -> None:
+    test_app = CommunityTestApp(tmp_path)
+    notice_id = uuid4()
+
+    async def seed() -> None:
+        async with test_app.sessions.begin() as session:
+            session.add(
+                Notification(
+                    id=notice_id,
+                    user_id=OWNER_ID,
+                    source_event_id=uuid4(),
+                    type="fixture.chat",
+                    title="Room update",
+                    body="Community",
+                    data_json={"actionPath": "/community/chat?room=COMPANION"},
+                    created_at=NOW,
+                )
+            )
+
+    try:
+        asyncio.run(seed())
+        listed = test_app.client.get("/api/v1/notifications")
+        assert listed.status_code == 200
+        (notice,) = listed.json()["data"]
+        assert notice["id"] == str(notice_id)
+        assert notice["data"] == {}
+        assert notice["readAt"] is None
+
+        marked = test_app.client.patch(
+            f"/api/v1/notifications/{notice_id}", json={"read": True}
+        )
+        assert marked.status_code == 200
+        updated = marked.json()["data"]
+        assert updated["id"] == notice["id"]
+        assert updated["readAt"] is not None
+        assert updated["data"] == {}
+    finally:
+        test_app.close()
+
+
+def test_repeated_submit_returns_conflict_and_logs_one_publication(
+    tmp_path: Path,
+) -> None:
+    test_app = CommunityTestApp(tmp_path)
+    try:
+        post_id = _insert_post(
+            test_app, slug="shared-draft", status=CommunityPostStatus.DRAFT
+        )
+        submit = f"/api/v1/community/posts/{post_id}/submit"
+        first = test_app.client.post(submit)
+        assert first.status_code == 200
+        assert first.json()["data"]["status"] == "PUBLISHED"
+
+        repeated = test_app.client.post(submit)
+        assert repeated.status_code == 409
+        assert repeated.json()["error"]["code"] == "COMMUNITY_STATE_CONFLICT"
+        owner = test_app.client.get(f"/api/v1/community/members/me/posts/{post_id}")
+        assert owner.status_code == 200
+        current = owner.json()["data"]
+        assert current["id"] == str(post_id)
+        assert current["status"] == "PUBLISHED"
+        assert current["slug"] == first.json()["data"]["slug"]
+        assert [row.action for row in _moderation_logs(test_app, post_id)] == [
+            CommunityModerationAction.PUBLISHED
+        ]
+    finally:
+        test_app.close()
+
+
+def test_draft_creation_key_replays_only_unchanged_drafts(tmp_path: Path) -> None:
+    app = CommunityTestApp(tmp_path)
+    try:
+        url = "/api/v1/community/posts"
+        payload = {
+            "title": "Draft",
+            "content": "Initial story",
+            "categoryId": str(CATEGORY_ID),
+        }
+        headers = {"Idempotency-Key": str(uuid4())}
+        first = app.client.post(url, json=payload, headers=headers)
+        assert first.status_code == 201
+        post_id = first.json()["data"]["id"]
+        replay = app.client.post(url, json={**payload, "tags": []}, headers=headers)
+        assert replay.status_code == 201
+        assert replay.json()["data"]["id"] == post_id
+        changed = {**payload, "content": "Updated story"}
+        assert app.client.post(url, json=changed, headers=headers).status_code == 409
+        assert app.client.patch(f"{url}/{post_id}", json=changed).status_code == 200
+        assert app.client.post(url, json=payload, headers=headers).status_code == 409
+        assert (
+            app.client.post(
+                url, json=payload, headers={"Idempotency-Key": "bad"}
+            ).status_code
+            == 422
+        )
+        assert app.client.post(url, json=payload).json()["data"]["id"] != post_id
+        app.set_principal(OTHER_ID)
+        other = app.client.post(url, json=payload, headers=headers)
+        assert other.status_code == 201
+        assert other.json()["data"]["id"] != post_id
+    finally:
+        app.close()
 
 
 def test_owner_draft_submit_publishes_immediately_and_can_be_edited(
@@ -1036,11 +1190,12 @@ def test_community_comment_threads_are_public_only_and_flatten_deeper_replies(
 
         async def deleted_content() -> str | None:
             async with test_app.sessions() as session:
-                return await session.scalar(
+                result = await session.scalars(
                     select(CommunityComment.content).where(
                         CommunityComment.id == UUID(root_id)
                     )
                 )
+                return result.one_or_none()
 
         assert asyncio.run(deleted_content()) == "Bình luận đã bị xóa."
     finally:
@@ -1771,7 +1926,11 @@ def test_community_image_delivery_checks_public_association_and_owner_preview(
         hidden_image = test_app.client.get(image_path)
         assert hidden_image.status_code == 404
 
-        async def change_visibility(*, post_status=None, media_status=None) -> None:
+        async def change_visibility(
+            *,
+            post_status: CommunityPostStatus | None = None,
+            media_status: MediaStatus | None = None,
+        ) -> None:
             async with test_app.sessions() as session:
                 async with session.begin():
                     if post_status is not None:
@@ -2525,7 +2684,9 @@ def test_portfolio_certificate_candidates_follow_public_display_rules(
             response = app.client.get(url)
             assert response.status_code == 200, response.text
             assert "private-test-token" not in response.text
-            return response.json()["data"]
+            data = response.json()["data"]
+            assert isinstance(data, list)
+            return data
 
         assert candidates() == []
         assert app.client.get(public_url).json()["data"] == []
@@ -2796,7 +2957,7 @@ class _ViewDedupRedis:
 
 def test_post_views_use_signed_visitor_dedup_and_stay_public_only(
     tmp_path: Path,
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     test_app = CommunityTestApp(tmp_path)
     redis_client = _ViewDedupRedis()

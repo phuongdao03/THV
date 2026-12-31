@@ -64,6 +64,62 @@ beforeEach(() => {
 });
 
 describe("CommunityCommentThreads", () => {
+  it.each([false, true])(
+    "keeps newer text when the previous submission resolves (reply: %s)",
+    async (reply) => {
+      const user = userEvent.setup();
+      const pending = Promise.withResolvers<unknown>();
+      api.createComment
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockReturnValueOnce(pending.promise);
+      render(<CommunityCommentThreads postId="post-1" commentCount={1} />, {
+        wrapper,
+      });
+      await screen.findByText("Góc nhìn hay");
+      if (reply)
+        await user.click(
+          screen.getByRole("button", { name: "Trả lời Lan Anh" }),
+        );
+      const field = screen.getByLabelText(
+        reply ? "Nội dung trả lời" : "Bình luận của bạn",
+      );
+      await user.type(field, "Bài đầu{Enter}");
+      await screen.findByRole("alert");
+      expect(field).toHaveProperty("value", "Bài đầu");
+      await user.click(
+        screen.getByRole("button", {
+          name: reply ? "Gửi trả lời" : "Gửi bình luận",
+        }),
+      );
+      await user.clear(field);
+      await user.type(field, "Đang viết tiếp{Enter}");
+      expect(api.createComment).toHaveBeenCalledTimes(2);
+      expect(api.createComment.mock.calls[1]).toEqual(
+        api.createComment.mock.calls[0],
+      );
+      pending.resolve({
+        id: "new-comment",
+        postId: "post-1",
+        parentId: reply ? "comment-1" : null,
+        content: "Bài đầu",
+        author: {
+          id: "viewer-1",
+          username: "viewer",
+          displayName: "Reader",
+          avatarUrl: null,
+        },
+        createdAt: "2026-10-14T10:03:00Z",
+        isDeleted: false,
+        likeCount: 0,
+        viewerHasLiked: false,
+      });
+      await screen.findByText("2 bình luận");
+      expect(
+        screen.getByLabelText(reply ? "Nội dung trả lời" : "Bình luận của bạn"),
+      ).toHaveProperty("value", "Đang viết tiếp");
+    },
+  );
+
   it("shows admin identity without a personal rank badge or frame", async () => {
     api.comments.mockResolvedValue({
       success: true,

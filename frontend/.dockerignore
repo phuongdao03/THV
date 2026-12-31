@@ -1,6 +1,10 @@
 .env*
+.tmp
+.codex-runtime
 .next
 .next-*
+.next.*
+.next_*
 node_modules
 playwright-report
 playwright-report-*

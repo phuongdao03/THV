@@ -115,9 +115,19 @@ describe("Firebase password recovery", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("shows a safe message for an expired reset code", async () => {
+  it.each([
+    [
+      "auth/expired-action-code",
+      "Liên kết đặt lại mật khẩu không còn hiệu lực",
+    ],
+    [
+      "auth/invalid-action-code",
+      "Liên kết đặt lại mật khẩu không còn hiệu lực",
+    ],
+    ["auth/network-request-failed", "Chưa thể đặt lại mật khẩu"],
+  ])("offers safe recovery after %s", async (code, expected) => {
     firebaseMocks.confirmPasswordReset.mockRejectedValue({
-      code: "auth/expired-action-code",
+      code,
       message: "firebase-secret-internal-detail",
     });
     render(<ResetPasswordForm oobCode="firebase-one-time-code-123456789012" />);
@@ -135,9 +145,22 @@ describe("Firebase password recovery", () => {
     );
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain(
-      "Liên kết đặt lại mật khẩu không còn hiệu lực",
-    );
+    expect(alert.textContent).toContain(expected);
     expect(alert.textContent).not.toContain("firebase-secret-internal-detail");
+    expect(
+      screen
+        .getByRole("link", { name: "Yêu cầu liên kết mới" })
+        .getAttribute("href"),
+    ).toBe("/forgot-password");
+  });
+
+  it("offers a fresh link immediately when the reset code is missing", () => {
+    render(<ResetPasswordForm oobCode="" />);
+    expect(
+      screen
+        .getByRole("link", { name: "Yêu cầu liên kết mới" })
+        .getAttribute("href"),
+    ).toBe("/forgot-password");
+    expect(firebaseMocks.confirmPasswordReset).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -30,6 +30,7 @@ from app.modules.hr.models import (
     OvertimeRequest,
     OvertimeRequestStatus,
 )
+from app.modules.hr.payroll_service import PayrollService
 from app.modules.hr.schemas import (
     CheckInRequest,
     CheckOutRequest,
@@ -47,6 +48,8 @@ from app.modules.hr.schemas import (
 from app.modules.hr.service import HrService
 from app.modules.notifications.models import Notification
 from app.modules.users.models import UserProfile
+from app.modules.users.security import SensitiveFieldCipher
+from app.modules.users.service import UserProfileService
 
 
 def test_work_schedule_requires_valid_days_and_hours() -> None:
@@ -511,6 +514,170 @@ def test_employee_link_requires_active_user_with_matching_email() -> None:
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize("kind", ("leave", "overtime"))
+def test_admin_requests_have_stable_pages_for_matching_names_and_times(
+    kind: str,
+) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        await _create_hr_tables(engine)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        admin = _principal(roles=("SUPER_ADMIN",))
+        created = datetime(2026, 12, 1, tzinfo=UTC)
+        async with sessions.begin() as session:
+            department = Department(code="OPS", name="Operations")
+            session.add(department)
+            await session.flush()
+            employee = Employee(
+                employee_code="OPS-026",
+                full_name="Example Employee",
+                email="staff@example.com",
+                department_id=department.id,
+                position="Reviewer",
+                join_date=date(2026, 1, 1),
+            )
+            session.add(employee)
+            await session.flush()
+            for index in range(101, 0, -1):
+                start = created + timedelta(days=index)
+                if kind == "leave":
+                    session.add(
+                        LeaveRequest(
+                            id=UUID(int=index),
+                            employee_id=employee.id,
+                            created_at=created,
+                            start_date=start.date(),
+                            end_date=start.date(),
+                            leave_type="Annual leave",
+                            reason="Fixture",
+                        )
+                    )
+                else:
+                    session.add(
+                        OvertimeRequest(
+                            id=UUID(int=index),
+                            employee_id=employee.id,
+                            created_at=created,
+                            start_at=start,
+                            end_at=start + timedelta(hours=1),
+                            reason="Fixture",
+                        )
+                    )
+        async with sessions() as session:
+            service = HrService(session)
+            ids: list[UUID] = []
+            for page in (1, 2):
+                if kind == "leave":
+                    leave, total = await service.list_admin_leave_requests(
+                        admin,
+                        page=page,
+                        page_size=100,
+                        search=None,
+                        department_id=department.id,
+                        leave_status=None,
+                        start_date_from=None,
+                        start_date_to=None,
+                    )
+                    ids.extend(row.id for row in leave)
+                else:
+                    overtime, total = await service.list_admin_overtime_requests(
+                        admin,
+                        page=page,
+                        page_size=100,
+                        search=None,
+                        department_id=department.id,
+                        overtime_status=None,
+                        start_at_from=None,
+                        start_at_to=None,
+                    )
+                    ids.extend(row.id for row in overtime)
+                assert total == 101
+                assert len(ids) == min(100 * page, total)
+            assert ids == [UUID(int=index) for index in range(1, 102)]
+        await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_employee_transfer_clears_old_manager_and_moves_department_membership() -> None:
+    async def exercise() -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        await _create_hr_tables(engine)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        admin = _principal(roles=("SUPER_ADMIN",))
+        async with sessions.begin() as session:
+            source = Department(code="OPS", name="Operations")
+            target = Department(code="ENG", name="Engineering")
+            staff = User(email="manager@example.com", status=UserStatus.ACTIVE)
+            session.add_all(
+                [User(id=admin.user_id, email=admin.email), source, target, staff]
+            )
+            await session.flush()
+            employee = Employee(
+                employee_code="OPS-023",
+                full_name="Test Manager",
+                email=staff.email,
+                user_id=staff.id,
+                department_id=source.id,
+                position="Manager",
+                join_date=date(2026, 9, 1),
+            )
+            session.add(employee)
+            await session.flush()
+            source.manager_employee_id = employee.id
+
+        async def check_profile(department_name: str) -> None:
+            async with sessions() as reader:
+                service = UserProfileService(
+                    session=reader, cipher=SensitiveFieldCipher(key=bytes(range(32)))
+                )
+                profile = await service.get_profile(user_id=staff.id, email=staff.email)
+                assert profile.user_id == staff.id
+                assert profile.employment is not None
+                assert profile.employment.employee_code == employee.employee_code
+                assert profile.employment.department_name == department_name
+
+        await check_profile(source.name)
+
+        async with sessions() as session:
+            updated = await HrService(session).update_employee(
+                admin,
+                employee.id,
+                UpdateEmployeeRequest(department_id=target.id),
+                audit=AuditService(session),
+                request_id="transfer",
+                user_agent="pytest",
+            )
+            assert updated.department_id == target.id
+
+        await check_profile(target.name)
+
+        async with sessions() as session:
+            for department, expected in ((source, []), (target, [employee.id])):
+                current = await session.get(Department, department.id)
+                assert current is not None and current.manager_employee_id is None
+                rows, total = await HrService(session).list_employees(
+                    admin,
+                    page=1,
+                    page_size=20,
+                    search=None,
+                    department_id=department.id,
+                    employment_status=None,
+                )
+                assert total == len(expected)
+                assert [row.id for row in rows] == expected
+            actions = await session.scalars(
+                select(AuditLog.action).where(AuditLog.request_id == "transfer")
+            )
+            assert sorted(actions) == [
+                "hr.department.manager_unassigned",
+                "hr.employee.updated",
+            ]
+        await engine.dispose()
+
+    asyncio.run(exercise())
+
+
 def test_employee_can_link_verified_user_after_provisional_profile() -> None:
     async def exercise() -> None:
         engine = create_async_engine("sqlite+aiosqlite://")
@@ -600,6 +767,110 @@ def test_misassigned_hr_permissions_cannot_read_employee_or_department(
                 )
             assert department_error.value.code == "HR_FORBIDDEN"
         await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("role", ("USER", "MODERATOR"))
+def test_attendance_grant_alone_does_not_enable_team_attendance(role: str) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        sessions = async_sessionmaker(engine)
+        principal = _principal(roles=(role,), permissions=("hr.attendance.read",))
+        async with sessions() as session:
+            with pytest.raises(DomainError) as denied:
+                await HrService(session).list_admin_attendance(
+                    principal,
+                    page=1,
+                    page_size=20,
+                    search=None,
+                    department_id=None,
+                    attendance_status=None,
+                    work_date_from=None,
+                    work_date_to=None,
+                )
+            assert denied.value.code == "HR_FORBIDDEN"
+        await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("role", ("USER", "MODERATOR"))
+@pytest.mark.parametrize(
+    ("permission", "listing", "filters"),
+    [
+        ("hr.departments.manage", HrService.list_departments, {}),
+        (
+            "hr.employees.read",
+            HrService.list_employees,
+            {"department_id": None, "employment_status": None},
+        ),
+        (
+            "hr.leave.read",
+            HrService.list_admin_leave_requests,
+            {
+                "department_id": None,
+                "leave_status": None,
+                "start_date_from": None,
+                "start_date_to": None,
+            },
+        ),
+        (
+            "hr.overtime.read",
+            HrService.list_admin_overtime_requests,
+            {
+                "department_id": None,
+                "overtime_status": None,
+                "start_at_from": None,
+                "start_at_to": None,
+            },
+        ),
+    ],
+)
+def test_hr_grant_alone_does_not_enable_team_lists(
+    role: str, permission: str, listing, filters
+) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        principal = _principal(roles=(role,), permissions=(permission,))
+        try:
+            async with async_sessionmaker(engine)() as session:
+                with pytest.raises(DomainError) as denied:
+                    await listing(
+                        HrService(session),
+                        principal,
+                        page=1,
+                        page_size=20,
+                        search=None,
+                        **filters,
+                    )
+                assert denied.value.code == "HR_FORBIDDEN"
+                assert denied.value.status_code == 403
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("role", ("USER", "MODERATOR"))
+def test_payroll_read_grant_alone_does_not_enable_team_periods(role: str) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        principal = _principal(roles=(role,), permissions=("hr.payroll.read",))
+        try:
+            async with async_sessionmaker(engine)() as session:
+                with pytest.raises(DomainError) as denied:
+                    await PayrollService(session).list_periods(
+                        principal,
+                        page=1,
+                        page_size=20,
+                        worksite_id=None,
+                        period_month=None,
+                    )
+                assert denied.value.code == "HR_PAYROLL_FORBIDDEN"
+                assert denied.value.status_code == 403
+        finally:
+            await engine.dispose()
 
     asyncio.run(exercise())
 

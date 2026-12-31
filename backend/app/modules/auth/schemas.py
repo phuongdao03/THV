@@ -274,6 +274,8 @@ class FirebaseExchangeRequest(BaseModel):
 
 
 class FirebaseVerificationEmailRequest(BaseModel):
+    next: str | None = None
+
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     id_token: Annotated[

@@ -37,14 +37,48 @@ export async function generateMetadata({
   };
 }
 
+// Keep existing review links, but let the application own themes, sessions and permissions.
+const pilotRoutes = new Map([
+  ["home", "/"],
+  ["works", "/works"],
+  ["detail", "/works"],
+  ["community", "/community"],
+  ["saved", "/community/saved"],
+  ["profile", "/account"],
+  ["workspace", "/workspace"],
+  ["form", "/dossiers/new"],
+  ["wallet", "/wallet"],
+  ["review", "/reviews"],
+]);
+
 export default async function RoleUiPreviewPage({
   searchParams,
 }: PageProps<"/ui-preview">) {
-  if (process.env.NODE_ENV !== "development") notFound();
-
-  const params = await searchParams;
-  const role = resolveRole(params.role);
-  const path = typeof params.path === "string" ? params.path : undefined;
-
-  return <RoleUiPreview role={role} path={path} />;
+  if (process.env.NODE_ENV === "development") {
+    const params = await searchParams;
+    if (params.pilot !== undefined) {
+      if (typeof params.pilot !== "string") notFound();
+      const destination = pilotRoutes.get(params.pilot);
+      if (!destination) notFound();
+      const q = typeof params.q === "string" ? params.q.slice(0, 90) : "";
+      const projectHref =
+        params.pilot === "works" && q
+          ? `/works?${new URLSearchParams({ query: q })}`
+          : destination;
+      const { HeritagePilot } = await import(
+        "@/components/preview/heritage/pilot"
+      );
+      return (
+        <HeritagePilot
+          screen={params.pilot}
+          query={params}
+          projectHref={projectHref}
+        />
+      );
+    }
+    const role = resolveRole(params.role);
+    const path = typeof params.path === "string" ? params.path : undefined;
+    return <RoleUiPreview role={role} path={path} />;
+  }
+  notFound();
 }

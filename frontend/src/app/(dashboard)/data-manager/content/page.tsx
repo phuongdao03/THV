@@ -12,7 +12,7 @@ export default function DataManagerPublicContentPage() {
         description="Biên tập phần trình bày công khai từ hồ sơ nguồn, xem trước và công bố khi sẵn sàng."
         icon={Eye}
       />
-      <DataManagerContentWorkspace initialTab="public-content" />
+      <DataManagerContentWorkspace />
     </div>
   );
 }

@@ -25,6 +25,7 @@ from app.modules.dossiers.models import (
 )
 from app.modules.reviews.errors import (
     ReviewConflictError,
+    ReviewForbiddenError,
     ReviewNotFoundError,
     ReviewValidationError,
 )
@@ -396,7 +397,8 @@ def _principal(user: User, role: str = "MODERATOR") -> AuthPrincipal:
     )
 
 
-def test_reviewer_conflict_gate_draft_and_immutable_submit() -> None:
+@pytest.mark.parametrize("cancelled", [False, True], ids=["active", "cancelled"])
+def test_reviewer_conflict_gate_draft_and_immutable_submit(cancelled: bool) -> None:
     async def exercise() -> None:
         service, session_factory, engine, users, assignment, _ = await _setup()
         reviewer = _principal(users["reviewer"])
@@ -477,6 +479,39 @@ def test_reviewer_conflict_gate_draft_and_immutable_submit() -> None:
         assert completed.evidence_assessments[str(evidence_media_id)]["status"] == (
             "VALID"
         )
+
+        # A completed draft is not authority to submit on another user's behalf.
+        with pytest.raises(ReviewNotFoundError):
+            await service.submit_review(_principal(users["other"]), assignment.id)
+        with pytest.raises(ReviewForbiddenError):
+            await service.submit_review(
+                _principal(users["reviewer"], "USER"), assignment.id
+            )
+
+        if cancelled:
+            async with session_factory.begin() as session:
+                current = await session.get(ReviewAssignment, assignment.id)
+                assert current is not None
+                current.status = ReviewAssignmentStatus.CANCELLED
+            with pytest.raises(ReviewConflictError):
+                await service.submit_review(reviewer, assignment.id)
+            async with session_factory() as session:
+                persisted = await session.scalar(
+                    select(Review).where(Review.assignment_id == assignment.id)
+                )
+                assert persisted is not None and persisted.submitted_at is None
+                assert (
+                    await session.scalar(
+                        select(OutboxEvent).where(
+                            OutboxEvent.aggregate_id == assignment.id,
+                            OutboxEvent.event_type == "review.completed",
+                        )
+                    )
+                    is None
+                )
+            await service.close()
+            await engine.dispose()
+            return
 
         submitted = await service.submit_review(reviewer, assignment.id)
         assert submitted.submitted_at == NOW

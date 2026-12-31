@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { RefreshCw } from "lucide-react";
 
 import { hrDashboardApi } from "@/lib/api/client";
@@ -153,7 +153,7 @@ export function HrDashboardSummary() {
 
       <div className="workspace-summary-list mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {queueCards.map((card) => (
-          <Link
+          <IntentLink
             className="group min-h-28 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] p-4 transition-colors hover:border-primary-400 hover:bg-primary-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-600 focus-visible:ring-offset-2"
             href={card.href}
             key={card.label}
@@ -164,7 +164,7 @@ export function HrDashboardSummary() {
             <p className="mt-3 text-sm font-semibold text-[var(--theme-muted)] group-hover:text-[var(--theme-text)]">
               {card.label}
             </p>
-          </Link>
+          </IntentLink>
         ))}
       </div>
     </section>

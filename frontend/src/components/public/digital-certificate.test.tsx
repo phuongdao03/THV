@@ -24,6 +24,22 @@ const data: Verification = {
   publicAuthorDisplayName: "Trường Đại học Trà Vinh (TVU)",
 };
 
+it("loads one responsive drum on verification and defers historical illustrations", () => {
+  const { container, rerender } = render(<DigitalCertificate data={data} />);
+  const drums = container.querySelectorAll('img[src*="trong-dong"]');
+  expect(drums).toHaveLength(1);
+  expect(drums.item(0).getAttribute("alt")).toBe("");
+  expect(drums.item(0).getAttribute("sizes")).toBe(
+    "(min-width: 40rem) 512px, 320px",
+  );
+  expect(drums.item(0).getAttribute("loading")).toBe("eager");
+
+  rerender(<DigitalCertificate data={data} historicalFacts={{}} />);
+  expect(
+    container.querySelector('img[src*="trong-dong"]')?.getAttribute("loading"),
+  ).toBe("lazy");
+});
+
 it("shows only the subject frozen in certificate metadata", () => {
   const { rerender } = render(<DigitalCertificate data={data} />);
 

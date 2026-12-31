@@ -10,6 +10,47 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("DashboardNavigation work-allocation migration", () => {
+  it("only lists reachable admin links for delegated staff", () => {
+    const { container } = render(
+      <AuthUserProvider
+        user={{
+          id: "staff",
+          email: "staff@example.test",
+          roles: ["USER"],
+          isEmployee: true,
+          accountType: null,
+          permissions: [
+            "hr.attendance.worksites.manage",
+            "dashboard.read",
+            "audit.read",
+            "reports.read",
+            "public_content.manage",
+            "staff.read",
+            "blockchain.sign",
+            "users.read",
+          ],
+        }}
+      >
+        <DashboardNavigation area="admin" showQuickNavigation={false} />
+      </AuthUserProvider>,
+    );
+    expect(container.querySelector('a[href="/admin/users"]')).toBeTruthy();
+    expect(container.querySelector('a[href="/help"]')).toBeTruthy();
+    for (const path of [
+      "attendance/worksites",
+      "dashboard",
+      "staff",
+      "content",
+      "reports",
+      "audit",
+      "certificates",
+      "guide",
+      "registry",
+    ]) {
+      expect(container.querySelector(`a[href="/admin/${path}"]`)).toBeNull();
+    }
+  });
+
   it("keeps all authorized contexts for a multi-role account", () => {
     render(
       <DashboardNavigation
@@ -48,29 +89,47 @@ describe("DashboardNavigation work-allocation migration", () => {
     ).toBe("page");
   });
 
-  it("keeps payroll-only access out of the super-admin HR overview", () => {
-    render(
+  it("drops revoked user management and keeps team pages out of delegated HR navigation", () => {
+    const menu = (permissions: string[]) => (
       <AuthUserProvider
         user={{
-          id: "payroll-reader",
-          email: "payroll@example.com",
+          id: "employee",
+          email: "employee@example.test",
           roles: ["USER"],
-          permissions: ["hr.payroll.read"],
-          isEmployee: false,
-          accountType: "PUBLIC_USER",
+          permissions,
+          isEmployee: true,
+          accountType: null,
         }}
       >
-        <DashboardNavigation
-          area="admin"
-          roles={["USER"]}
-          showQuickNavigation={false}
-        />
-      </AuthUserProvider>,
+        <DashboardNavigation area="admin" showQuickNavigation={false} />
+      </AuthUserProvider>
     );
-    expect(screen.getByRole("link", { name: "Tiền lương" })).toBeDefined();
-    expect(
-      screen.queryByRole("link", { name: "Tổng quan nhân sự" }),
-    ).toBeNull();
+    const view = render(menu(["users.read", "hr.attendance.read"]));
+    expect(view.container.querySelector('a[href="/admin/users"]')).toBeTruthy();
+    view.rerender(
+      menu([
+        "hr.payroll.read",
+        "hr.attendance.read",
+        "hr.departments.manage",
+        "hr.employees.read",
+        "hr.leave.read",
+        "hr.overtime.read",
+      ]),
+    );
+    for (const path of [
+      "users",
+      "hr",
+      "attendance",
+      "payroll",
+      "employees",
+      "departments",
+      "leave",
+      "overtime",
+    ]) {
+      expect(
+        view.container.querySelector(`a[href="/admin/${path}"]`),
+      ).toBeNull();
+    }
   });
 
   it("adds archive access to data-manager navigation without admin operations", () => {

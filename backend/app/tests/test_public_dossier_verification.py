@@ -356,6 +356,18 @@ def test_public_dossier_verification_projects_only_safe_frozen_documents(
             assert private_certificate.certificate_id == certificate_id
             assert private_certificate.public_work_slug is None
 
+            # Keep the original certificate in this session's identity map
+            # while a second session commits a revocation during the lookup.
+            async with sessions.begin() as writer:
+                revoked = await writer.get(Certificate, certificate_id)
+                assert revoked is not None
+                revoked.status = CertificateStatus.REVOKED
+            assert stored_certificate.status is CertificateStatus.ACTIVE
+            refreshed = await PublicRepository(session).find_by_token("d" * 64)
+            assert refreshed is not None
+            assert refreshed.version == 1
+            assert refreshed.certificate_status is CertificateStatus.REVOKED
+
         await engine.dispose()
 
     asyncio.run(exercise())

@@ -382,14 +382,154 @@ def test_verification_recomputes_metadata_instead_of_trusting_stored_hash() -> N
     asyncio.run(scenario())
 
 
+def _historical_context() -> VerificationContext:
+    metadata: dict[str, object] = {"schemaVersion": 2, "certificateVersion": 1}
+    snapshot: dict[str, object] = {"dossier": {"code": "THV-HISTORY-1"}}
+    metadata_hash = hashlib.sha256(
+        CertificateMetadataBuilder.canonical_bytes(metadata)
+    ).hexdigest()
+    dossier_hash = snapshot_sha256(snapshot)
+
+    return VerificationContext(
+        certificate_id=UUID("7eaec2d2-c99a-42c9-8f1e-71462ba01ea0"),
+        certificate_number="CNS-2026-HISTORY",
+        certificate_status=CertificateStatus.ACTIVE,
+        asset_title="Historical version",
+        category_name="Brand",
+        issued_at=datetime.now(UTC),
+        expires_at=None,
+        metadata_hash=metadata_hash,
+        dossier_hash=dossier_hash,
+        metadata=metadata,
+        dossier_snapshot=snapshot,
+        version=1,
+        proof_version=1,
+        dossier_id=DOSSIER_ID,
+        network="local",
+        contract_address="0x" + "12" * 20,
+        transaction_hash="0x" + "34" * 32,
+        confirmations=1,
+        confirmed_at=datetime.now(UTC),
+        is_current_version=False,
+    )
+
+
+@pytest.mark.parametrize("lookup", ["token", "number", "transaction"])
+@pytest.mark.parametrize("phase", ["get", "gateway", "set", "offline"])
+def test_verification_rechecks_revocation_before_audit(lookup: str, phase: str) -> None:
+    async def scenario() -> None:
+        context = replace(
+            _historical_context(),
+            public_work_slug="demo",
+            public_author_display_name="Demo",
+        )
+        current = context
+        proof = _record(proof_hash=bytes.fromhex(context.dossier_hash))
+
+        def revoke() -> None:
+            nonlocal current
+            current = replace(
+                context,
+                certificate_status=CertificateStatus.REVOKED,
+                public_work_slug=None,
+                public_author_display_name=None,
+            )
+
+        class Proof:
+            async def get(self, key: str) -> THVProofRecord | None:
+                if phase == "get":
+                    revoke()
+                    return proof
+                return None
+
+            async def get_proof(self, asset_id: bytes, version: int) -> THVProofRecord:
+                if phase in {"gateway", "offline"}:
+                    revoke()
+                if phase == "offline":
+                    raise BlockchainGatewayError("offline")
+                return proof
+
+            async def set(self, key: str, record: THVProofRecord) -> None:
+                if phase == "set":
+                    revoke()
+
+        async def find(value: str) -> VerificationContext:
+            return current
+
+        audit, session = _audit_dependencies()
+        service = PublicVerificationService(
+            gateway=Proof(),
+            cache=Proof(),
+            find_by_token=find,
+            find_by_number=find,
+            find_by_transaction=find,
+            audit=audit,
+            audit_session=session,
+        )
+        result = await getattr(service, "verify_" + lookup)("synthetic")
+        assert result.status is VerificationStatus.REVOKED
+        assert result.public_work_slug is None
+        assert result.public_author_display_name is None
+        assert result.network_available == (phase != "offline")
+        assert result.version == context.version
+        audit.record.assert_called_once()
+        assert audit.record.call_args.kwargs["after"]["status"] == "REVOKED"
+        session.commit.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "change", ["missing", "version", "expiry", "hidden", "integrity"]
+)
+def test_verification_projects_only_the_rechecked_version(change: str) -> None:
+    async def scenario() -> None:
+        original = replace(_historical_context(), public_work_slug="demo")
+        latest = {
+            "missing": None,
+            "version": replace(original, version=2),
+            "expiry": replace(
+                original, expires_at=datetime.now(UTC) - timedelta(seconds=1)
+            ),
+            "hidden": replace(original, public_work_slug=None),
+            "integrity": replace(original, metadata={"changed": True}),
+        }[change]
+        finder = AsyncMock(side_effect=[original, latest])
+        gateway = AsyncMock()
+        gateway.get_proof.return_value = _record(
+            proof_hash=bytes.fromhex(original.dossier_hash)
+        )
+        audit, session = _audit_dependencies()
+        service = PublicVerificationService(
+            gateway=gateway,
+            find_by_token=finder,
+            find_by_number=finder,
+            find_by_transaction=finder,
+            audit=audit,
+            audit_session=session,
+        )
+        result = await service.verify_token("synthetic")
+        if change in {"missing", "version"}:
+            assert result.status is VerificationStatus.NOT_FOUND
+            assert result.asset_title is None
+        elif change == "expiry":
+            assert result.status is VerificationStatus.EXPIRED
+        elif change == "integrity":
+            assert result.status is VerificationStatus.MISMATCH
+        else:
+            assert result.status is VerificationStatus.VALID
+            assert result.public_work_slug is None
+        gateway.get_proof.assert_awaited_once()
+        assert finder.await_count == 2
+        assert finder.await_args_list[0] == finder.await_args_list[1]
+
+    asyncio.run(scenario())
+
+
 def test_historical_qr_reads_its_immutable_chain_version() -> None:
     async def scenario() -> None:
-        metadata: dict[str, object] = {"schemaVersion": 2, "certificateVersion": 1}
-        snapshot: dict[str, object] = {"dossier": {"code": "THV-HISTORY-1"}}
-        metadata_hash = hashlib.sha256(
-            CertificateMetadataBuilder.canonical_bytes(metadata)
-        ).hexdigest()
-        dossier_hash = snapshot_sha256(snapshot)
+        context = _historical_context()
+        dossier_hash = context.dossier_hash
 
         class Gateway:
             async def get_proof(self, asset_id: bytes, version: int) -> THVProofRecord:
@@ -399,29 +539,6 @@ def test_historical_qr_reads_its_immutable_chain_version() -> None:
                     proof_hash=bytes.fromhex(dossier_hash),
                     version=version,
                 )
-
-        context = VerificationContext(
-            certificate_id=UUID("7eaec2d2-c99a-42c9-8f1e-71462ba01ea0"),
-            certificate_number="CNS-2026-HISTORY",
-            certificate_status=CertificateStatus.ACTIVE,
-            asset_title="Historical version",
-            category_name="Brand",
-            issued_at=datetime.now(UTC),
-            expires_at=None,
-            metadata_hash=metadata_hash,
-            dossier_hash=dossier_hash,
-            metadata=metadata,
-            dossier_snapshot=snapshot,
-            version=1,
-            proof_version=1,
-            dossier_id=DOSSIER_ID,
-            network="local",
-            contract_address="0x" + "12" * 20,
-            transaction_hash="0x" + "34" * 32,
-            confirmations=1,
-            confirmed_at=datetime.now(UTC),
-            is_current_version=False,
-        )
 
         async def find(value: str) -> VerificationContext:
             del value

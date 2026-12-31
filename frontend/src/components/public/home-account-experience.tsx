@@ -8,7 +8,7 @@ import { useAuthStatus, useAuthUser } from "@/lib/auth/user-context";
 
 export function HomeHeroPurposeMessage() {
   return (
-    <p className="registry-hero__copy--compact mt-5 max-w-[41rem] text-[0.95rem] leading-7 text-slate-300 sm:mt-8 sm:text-lg sm:leading-8">
+    <p className="registry-hero__copy--compact">
       Khám phá đề cử có căn cứ, theo dõi hành trình xác lập giá trị Việt.
     </p>
   );
@@ -24,25 +24,14 @@ export function HomeHeroAccountActions({
 
   if (authStatus === "authenticated" && user) {
     return (
-      <nav
-        aria-label="Không gian cá nhân"
-        className="registry-hero__buttons mt-9 flex flex-col gap-3 sm:flex-row"
-      >
+      <nav aria-label="Không gian cá nhân" className="registry-hero__buttons">
         {!preview && user.roles.includes("USER") ? (
-          <Link
-            className="registry-button registry-button-primary"
-            href="/dossiers/new"
-          >
+          <Link href="/dossiers/new">
             Gửi hồ sơ đề cử
             <ArrowRight aria-hidden="true" className="size-4" />
           </Link>
         ) : null}
         <Link
-          className={
-            !preview && user.roles.includes("USER")
-              ? "registry-button registry-button-auth-secondary"
-              : "registry-button registry-button-primary"
-          }
           href={resolveDefaultWorkspace(user.roles, user.permissions ?? [])}
         >
           Không gian cá nhân
@@ -56,14 +45,8 @@ export function HomeHeroAccountActions({
 
   if (!preview)
     return (
-      <nav
-        aria-label="Bắt đầu đề cử"
-        className="registry-hero__buttons mt-9 flex flex-col gap-3 sm:flex-row"
-      >
-        <Link
-          className="registry-button registry-button-primary"
-          href="/dossiers/new"
-        >
+      <nav aria-label="Bắt đầu đề cử" className="registry-hero__buttons">
+        <Link href="/dossiers/new" prefetch={false}>
           Gửi hồ sơ đề cử
           <ArrowRight aria-hidden="true" className="size-4" />
         </Link>
@@ -71,22 +54,9 @@ export function HomeHeroAccountActions({
     );
 
   return (
-    <nav
-      aria-label="Truy cập tài khoản"
-      className="registry-hero__buttons mt-9 flex flex-col gap-3 sm:flex-row"
-    >
-      <Link
-        className="registry-button registry-button-primary"
-        href="/register"
-      >
-        Đăng ký
-      </Link>
-      <Link
-        className="registry-button registry-button-auth-secondary"
-        href="/login"
-      >
-        Đăng nhập
-      </Link>
+    <nav aria-label="Truy cập tài khoản" className="registry-hero__buttons">
+      <Link href="/register">Đăng ký</Link>
+      <Link href="/login">Đăng nhập</Link>
     </nav>
   );
 }

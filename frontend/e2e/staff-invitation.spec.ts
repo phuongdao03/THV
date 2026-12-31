@@ -48,3 +48,30 @@ test("reviewer signs in to the workspace after Firebase authentication", async (
 
   await expect(page).toHaveURL(/\/workspace$/, { timeout: 45_000 });
 });
+
+for (const [route, help] of [
+  ["staff-invitation", "người quản trị"],
+  ["employee-invitation", "bộ phận nhân sự"],
+] as const) {
+  test(`invalid ${route} gives the correct contact without forwarding its token`, async ({
+    page,
+  }) => {
+    await page.goto("/" + route + "?token=short");
+    await expect(
+      page.getByRole("alert").filter({ hasText: "Liên kết lời mời" }),
+    ).toContainText(help);
+    await expect(
+      page.getByRole("button", { name: /Xác minh email/ }),
+    ).toBeDisabled();
+    await page.getByRole("link", { name: "Quay lại đăng nhập" }).click();
+    await expect(page).toHaveURL("/login");
+  });
+}
+test("invalid reset link offers a clean password recovery destination", async ({
+  page,
+}) => {
+  await page.goto("/reset-password?oobCode=short");
+  await page.getByRole("link", { name: "Yêu cầu liên kết mới" }).click();
+  await expect(page).toHaveURL("/forgot-password");
+  await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue("");
+});

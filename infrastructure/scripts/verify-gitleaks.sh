@@ -93,11 +93,13 @@ MSYS_NO_PATHCONV=1 docker run --rm \
   --config /config/.gitleaks.toml \
   --redact \
   --no-banner \
+  --exit-code 42 \
   /fixture
 readonly canary_status=$?
 set -e
 
-if [[ "${canary_status}" -ne 1 ]]; then
+# Gitleaks also returns 1 for configuration errors. Only accept a finding.
+if [[ "${canary_status}" -ne 42 ]]; then
   printf '%s\n' '{"status":"error","check":"gitleaks-synthetic-canary"}' >&2
   exit 1
 fi

@@ -8,6 +8,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import InstallPage from "@/app/(public)/install/page";
+import PublicWorkNotFound from "@/app/(public)/works/[slug]/not-found";
 
 const navigationState = vi.hoisted(() => ({ pathname: "/", search: "" }));
 window.matchMedia = vi.fn().mockImplementation(() => ({
@@ -26,11 +28,9 @@ vi.mock("@/components/auth/logout-button", () => ({
   LogoutButton: () => <button type="button">Đăng xuất</button>,
 }));
 
-import {
-  AuthShell,
-  DashboardShell,
-  PublicShell,
-} from "@/components/layout/shells";
+import { AuthShell } from "./auth-shell";
+import { DashboardShell } from "./dashboard-shell";
+import { PublicShell } from "@/components/layout/shells";
 import { PublicExperienceShell } from "@/components/layout/public-experience-shell";
 import { AuthUserProvider } from "@/lib/auth/user-context";
 import { useAuthUser } from "@/lib/auth/user-context";
@@ -102,6 +102,22 @@ describe("layout shells", () => {
     vi.unstubAllEnvs();
     navigationState.pathname = "/";
     navigationState.search = "";
+  });
+
+  it.each([
+    { path: "/install", Page: InstallPage },
+    { path: "/works/missing", Page: PublicWorkNotFound },
+  ])("keeps a single skip target on $path", ({ path, Page }) => {
+    navigationState.pathname = path;
+    render(
+      <PublicShell>
+        <Page />
+      </PublicShell>,
+    );
+    const main = screen.getByRole("main");
+    expect(main.id).toBe("main-content");
+    expect(within(main).getByRole("heading", { level: 1 })).toBeDefined();
+    expect(document.querySelector('a[href="#main-content"]')).not.toBeNull();
   });
 
   it("keeps preview-only journeys out of the primary public header", () => {
@@ -222,7 +238,7 @@ describe("layout shells", () => {
     expect(screen.getByText("community-user")).toBeDefined();
   });
 
-  it("shows the complete brand beside the supplied seal in the public header", () => {
+  it("keeps only the gold wordmark in the public header and the seal in the footer", () => {
     render(
       <PublicShell>
         <h1>Trang chủ</h1>
@@ -237,9 +253,15 @@ describe("layout shells", () => {
       decodeURIComponent(logo.getAttribute("src") ?? ""),
     );
 
-    expect(headerLogos).toHaveLength(2);
-    expect(sources[0]).toContain("/assets/brand/logo-tinh-hoa-viet.png");
-    expect(sources[1]).toContain("/assets/brand/thv-wordmark-gold.png");
+    expect(brandLink.getAttribute("href")).toBe("/");
+    expect(headerLogos).toHaveLength(1);
+    expect(sources[0]).toContain("/assets/brand/thv-wordmark-gold.png");
+    const footerLogo = screen
+      .getByRole("contentinfo")
+      .querySelector(".brand-mark__official-logo");
+    expect(decodeURIComponent(footerLogo?.getAttribute("src") ?? "")).toContain(
+      "/assets/brand/logo-tinh-hoa-viet.png",
+    );
     expect(brandLink.textContent).toBe("");
   });
 
@@ -608,6 +630,38 @@ describe("layout shells", () => {
         .getAttribute("href"),
     ).toBe("/admin/registry");
   });
+
+  it.each([
+    ["USER", "/admin/attendance", "/workspace"],
+    ["SUPER_ADMIN", "/admin/attendance", "/admin"],
+    ["USER", "/admin/attendance/worksites", "/workspace"],
+    ["SUPER_ADMIN", "/admin/attendance/worksites", "/admin/attendance"],
+  ])(
+    "returns %s to an accessible workspace from %s",
+    (role, path, destination) => {
+      navigationState.pathname = path;
+      render(
+        <AuthUserProvider
+          user={{
+            id: "attendance",
+            email: "staff@example.test",
+            roles: [role],
+            isEmployee: true,
+            permissions: ["hr.attendance.read"],
+            accountType: null,
+          }}
+        >
+          <DashboardShell>
+            <p>Workspace</p>
+          </DashboardShell>
+        </AuthUserProvider>,
+      );
+      const breadcrumb = screen.getByRole("navigation", { name: "Đường dẫn" });
+      expect(within(breadcrumb).getByRole("link").getAttribute("href")).toBe(
+        destination,
+      );
+    },
+  );
 
   it("opens the internal guide from the super admin workspace", () => {
     navigationState.pathname = "/admin";

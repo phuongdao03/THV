@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import BindParameter, ColumnElement
+from sqlalchemy.sql.selectable import Subquery
 
 from app.modules.blockchain.models import Certificate, CertificateStatus
 from app.modules.dossiers.models import Category, Dossier
@@ -290,6 +291,47 @@ class SearchRepository:
                 normalized = func.immutable_unaccent(normalized)
             return normalized.like(prefix)
 
+        candidates = self._autocomplete_candidates(lambda label, slug: matches(label))
+        statement = (
+            select(candidates.c.kind, candidates.c.label, candidates.c.slug)
+            .order_by(
+                candidates.c.priority.asc(),
+                candidates.c.label.asc(),
+                candidates.c.slug.asc(),
+            )
+            .limit(limit)
+        )
+        rows: Sequence[RowMapping] = (
+            (await self._session.execute(statement)).mappings().all()
+        )
+        return tuple(
+            AutocompleteSuggestion(
+                kind=AutocompleteKind(row["kind"]),
+                label=row["label"],
+                slug=row["slug"],
+            )
+            for row in rows
+        )
+
+    async def visible_suggestions(
+        self, suggestions: tuple[AutocompleteSuggestion, ...]
+    ) -> tuple[AutocompleteSuggestion, ...]:
+        # Reuse the category/tag existence rules, bounded by the cached slugs.
+        slugs = {item.slug for item in suggestions}
+        candidates = self._autocomplete_candidates(lambda label, slug: slug.in_(slugs))
+        rows = await self._session.execute(
+            select(candidates.c.kind, candidates.c.label, candidates.c.slug)
+        )
+        current = {
+            AutocompleteSuggestion(AutocompleteKind(kind), label, slug)
+            for kind, label, slug in rows
+        }
+        return tuple(item for item in suggestions if item in current)
+
+    @staticmethod
+    def _autocomplete_candidates(
+        matches: Callable[[Any, Any], ColumnElement[bool]],
+    ) -> Subquery:
         now = datetime.now(UTC)
         visible = (
             ~exists(
@@ -323,7 +365,7 @@ class SearchRepository:
             .where(
                 *visible,
                 work_category.is_active.is_(True),
-                matches(PublicWork.title),
+                matches(PublicWork.title, PublicWork.slug),
             )
         )
         category_has_public_work = exists(
@@ -339,7 +381,7 @@ class SearchRepository:
         ).where(
             Category.is_active.is_(True),
             Category.slug.is_not(None),
-            matches(Category.name),
+            matches(Category.name, Category.slug),
             category_has_public_work,
         )
         tag_has_public_work = exists(
@@ -360,34 +402,27 @@ class SearchRepository:
             literal(2).label("priority"),
         ).where(
             PublicTag.is_active.is_(True),
-            matches(PublicTag.name),
+            matches(PublicTag.name, PublicTag.slug),
             tag_has_public_work,
         )
-        candidates = union_all(
+        return union_all(
             title_suggestions,
             category_suggestions,
             tag_suggestions,
         ).subquery("autocomplete_candidates")
-        statement = (
-            select(candidates.c.kind, candidates.c.label, candidates.c.slug)
-            .order_by(
-                candidates.c.priority.asc(),
-                candidates.c.label.asc(),
-                candidates.c.slug.asc(),
-            )
-            .limit(limit)
+
+    async def page_is_visible(self, page: SearchPage, filters: SearchFilters) -> bool:
+        expected = {(item.id, item.slug) for item in page.items}
+        clauses = self._filter_clauses(
+            filters=filters, match=PublicWork.id.in_([item.id for item in page.items])
         )
-        rows: Sequence[RowMapping] = (
-            (await self._session.execute(statement)).mappings().all()
+        rows = await self._session.execute(
+            select(PublicWork.id, PublicWork.slug)
+            .join(Category, Category.id == PublicWork.category_id)
+            .outerjoin(Certificate, Certificate.id == PublicWork.certificate_id)
+            .where(*clauses)
         )
-        return tuple(
-            AutocompleteSuggestion(
-                kind=AutocompleteKind(row["kind"]),
-                label=row["label"],
-                slug=row["slug"],
-            )
-            for row in rows
-        )
+        return {(work_id, slug) for work_id, slug in rows} == expected
 
     @staticmethod
     def _statement(

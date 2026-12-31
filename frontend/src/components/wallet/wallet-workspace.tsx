@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { HrPagination } from "@/components/hr/hr-pagination";
 import { Button } from "@/components/ui/button";
 import { walletApi } from "@/lib/api/client";
 import type { WalletSummary, WalletTopup } from "@/lib/api/types";
@@ -551,45 +552,73 @@ export function WalletWorkspace({
           </p>
         )}
       </section>
-      <section aria-labelledby="transactions-title">
-        <h2
-          id="transactions-title"
-          className="scroll-mt-24 text-xl font-bold"
-          tabIndex={-1}
-        >
-          Lịch sử thu chi
-        </h2>
-        {data.transactions.length === 0 ? (
-          <p className="mt-3 text-[var(--theme-muted)]">
-            Các khoản thu chi sẽ xuất hiện tại đây.
-          </p>
-        ) : (
-          <ul className="mt-3 divide-y divide-[var(--theme-border)]">
-            {data.transactions.map((item) => (
-              <li
-                key={item.id}
-                className="grid gap-1.5 py-4 sm:flex sm:items-start sm:justify-between sm:gap-4"
-              >
-                <div className="min-w-0">
-                  <p className="break-words font-medium">{item.description}</p>
-                  <p className="mt-1 text-sm text-[var(--theme-muted)]">
-                    <time dateTime={item.createdAt}>
-                      {new Date(item.createdAt).toLocaleString("vi-VN")}
-                    </time>{" "}
-                    · Số dư {formatVnd(item.balanceAfter)}
-                  </p>
-                </div>
-                <p
-                  className={`break-words font-bold tabular-nums sm:shrink-0 ${item.walletDelta > 0 ? "text-emerald-800 dark:text-emerald-300" : ""}`}
-                >
-                  {item.walletDelta > 0 ? "+" : ""}
-                  {formatVnd(item.walletDelta)}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <WalletHistory key={user?.id} transactions={data.transactions} />
     </div>
+  );
+}
+
+function WalletHistory({
+  transactions,
+}: {
+  transactions: WalletSummary["transactions"];
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [requestedPage, setPage] = useState(1);
+  const pageSize = 10;
+  const page = Math.min(
+    requestedPage,
+    Math.max(1, Math.ceil(transactions.length / pageSize)),
+  );
+  const start = (page - 1) * pageSize;
+  return (
+    <section aria-labelledby="transactions-title">
+      <h2
+        ref={heading}
+        id="transactions-title"
+        className="scroll-mt-24 text-xl font-bold"
+        tabIndex={-1}
+      >
+        Lịch sử thu chi
+      </h2>
+      {transactions.length === 0 ? (
+        <p className="mt-3 text-[var(--theme-muted)]">
+          Các khoản thu chi sẽ xuất hiện tại đây.
+        </p>
+      ) : (
+        <ul className="mt-3 divide-y divide-[var(--theme-border)]">
+          {transactions.slice(start, start + pageSize).map((item) => (
+            <li
+              key={item.id}
+              className="grid gap-1.5 py-4 sm:flex sm:items-start sm:justify-between sm:gap-4"
+            >
+              <div className="min-w-0">
+                <p className="break-words font-medium">{item.description}</p>
+                <p className="mt-1 break-all text-sm text-[var(--theme-muted)]">
+                  Đã ghi sổ · Mã giao dịch {item.id}
+                </p>
+                <p className="mt-1 text-sm text-[var(--theme-muted)]">
+                  <time dateTime={item.createdAt}>
+                    {new Date(item.createdAt).toLocaleString("vi-VN")}
+                  </time>{" "}
+                  · Số dư {formatVnd(item.balanceAfter)}
+                </p>
+              </div>
+              <p
+                className={`break-words font-bold tabular-nums sm:shrink-0 ${item.walletDelta > 0 ? "text-emerald-800 dark:text-emerald-300" : ""}`}
+              >
+                {item.walletDelta > 0 ? "+" : ""}
+                {formatVnd(item.walletDelta)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <HrPagination
+        label="Phân trang lịch sử thu chi"
+        listRef={heading}
+        meta={{ page, pageSize, total: transactions.length }}
+        onPageChange={setPage}
+      />
+    </section>
   );
 }

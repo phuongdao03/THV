@@ -19,13 +19,11 @@ it("does not spin for a lazy image before the gallery nears the viewport", async
   );
 
   render(<HeritageGallery />);
-  expect(
-    (
-      screen.getByAltText(
-        "Lễ công bố và trao quyết định xác lập",
-      ) as HTMLImageElement
-    ).style.opacity,
-  ).toBe("");
+  const image = screen.getByAltText(
+    "Lễ công bố và trao quyết định xác lập",
+  ) as HTMLImageElement;
+  expect(image.getAttribute("loading")).toBe("lazy");
+  expect(image.style.opacity).toBe("");
   expect(
     screen.getByRole("group", { name: "Chọn ảnh trong bộ sưu tập" }),
   ).toBeDefined();

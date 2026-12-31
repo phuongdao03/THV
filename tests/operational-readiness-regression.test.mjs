@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
@@ -60,4 +62,46 @@ test("CI retains the operational regression artifact without calling it a stagin
   assert.match(workflow, /run-operational-readiness-regressions\.mjs/);
   assert.match(workflow, /operational-readiness-regression-/);
   assert.match(workflow, /retention-days: 14/);
+});
+
+test("zero exit cannot certify skipped or unrelated pytest cases", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "readiness-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const fixture = `
+    import child from "node:child_process";
+    import { syncBuiltinESMExports } from "node:module";
+    const outputs = ["1 skipped", "PASSED other.py::test_other", null];
+    child.execFile = (cmd, args, options, done) => {
+      const line = outputs.shift() ?? "PASSED " + args.at(-1);
+      done(null, {stdout: line + "\\n", stderr: ""});
+    };
+    syncBuiltinESMExports();
+  `;
+  const runner = fileURLToPath(
+    new URL(
+      "infrastructure/scripts/run-operational-readiness-regressions.mjs",
+      root,
+    ),
+  );
+  await assert.rejects(
+    exec(process.execPath, [
+      "--import",
+      "data:text/javascript," + encodeURIComponent(fixture),
+      runner,
+      "--output",
+      directory,
+    ]),
+    { code: 1 },
+  );
+  const report = JSON.parse(
+    await readFile(
+      join(directory, "operational-readiness-regression.json"),
+      "utf8",
+    ),
+  );
+  assert.equal(report.status, "FAIL");
+  assert.deepEqual(
+    report.results.map((item) => item.exitCode),
+    [1, 1, 0],
+  );
 });

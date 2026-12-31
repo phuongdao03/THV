@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -678,6 +678,8 @@ def test_public_video_worker_creates_a_safe_playable_derivative(tmp_path: Path) 
                 ),
                 request_id="video-presentation-new-cover",
             )
+            relation = await session.get(PublicWorkMedia, relation_id)
+            assert relation is not None
             assert relation.poster_ready is False
             assert relation.poster_jpeg is None
             assert relation.derivative_status is DerivativeStatus.READY
@@ -698,6 +700,7 @@ def test_public_video_worker_creates_a_safe_playable_derivative(tmp_path: Path) 
             await session.commit()
             during_repair = await service.list_public(work_id)
             assert len(during_repair) == 1
+            assert during_repair[0].url is not None
             assert during_repair[0].url.startswith("/api/v1/public/works/")
             assert during_repair[0].poster_url is None
             relation.derivative_status = DerivativeStatus.READY
@@ -720,6 +723,8 @@ def test_public_video_worker_creates_a_safe_playable_derivative(tmp_path: Path) 
             ):
                 await worker.process(relation_id)
             assert video_gateway.upload_count == 2
+            relation = await session.get(PublicWorkMedia, relation_id)
+            assert relation is not None
             assert relation.poster_ready is True
             assert work.publication_status is PublicationStatus.DRAFT
             assert (
@@ -731,6 +736,7 @@ def test_public_video_worker_creates_a_safe_playable_derivative(tmp_path: Path) 
                 == b"\xff\xd8small frame\xff\xd9"
             )
             assert _thumbnail_url(relation) is not None
+            assert relation.derivative_url is not None
             assert relation.derivative_url.startswith("https://res.cloudinary.com/")
             work.publication_status = PublicationStatus.PUBLISHED
             await session.commit()
@@ -823,6 +829,8 @@ def test_public_video_worker_creates_a_safe_playable_derivative(tmp_path: Path) 
             assert relation.derivative_status is DerivativeStatus.PROCESSING
             video_gateway.ready = True
             await worker.process(relation_id)
+            relation = await session.get(PublicWorkMedia, relation_id)
+            assert relation is not None
             assert relation.derivative_status is DerivativeStatus.READY
             assert video_gateway.upload_count == 5
             ready_video = (await service.list_public(work_id))[0]
@@ -1058,9 +1066,35 @@ def test_publication_media_uses_the_certificate_source_version(tmp_path: Path) -
                 "https://example.test/temporary"
             )
             delivery = PublicMediaDeliveryService(session, provider, None)
+            prepare = AsyncMock(wraps=delivery._prepare_response)  # noqa: SLF001
+            new_width = 640 if relation.video_max_width != 640 else 1280
+
+            async def replace_profile(*args: object, **kwargs: object) -> Response:
+                response: Response = await prepare(*args, **kwargs)
+                assert response.status_code == 307
+                async with factory.begin() as writer:
+                    updated = await writer.get(PublicWorkMedia, attached_id)
+                    assert updated is not None
+                    updated.video_max_width = new_width
+                return response
+
+            with patch.object(
+                delivery, "_prepare_response", side_effect=replace_profile
+            ):
+                with pytest.raises(PublicWorkNotFoundError):
+                    await delivery.deliver(work_id, attached_id, None, "bytes=0-99")
+            assert relation.video_max_width == new_width
+            provider.create_signed_delivery_url.assert_called_once()
+            provider.create_signed_delivery_url.reset_mock()
             assert (
                 await delivery.deliver(work_id, attached_id, None, None)
             ).status_code == 307
+            assert (
+                f"w_{new_width},"
+                in provider.create_signed_delivery_url.call_args.kwargs[
+                    "transformation"
+                ]
+            )
             async with session.begin():
                 work.visibility = PublicWorkVisibility.PRIVATE
             with pytest.raises(PublicWorkNotFoundError):

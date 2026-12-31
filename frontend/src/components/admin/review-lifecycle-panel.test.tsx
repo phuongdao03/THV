@@ -162,6 +162,42 @@ describe("ReviewLifecyclePanel", () => {
     ).toBe("/admin/payments?dossierId=dossier-1");
   });
 
+  it("keeps rejection distinct from approval and locks the completed decision", async () => {
+    const user = userEvent.setup();
+    listStaffMock.mockResolvedValue({ data: [], meta: { total: 0 } });
+    decideMock.mockResolvedValue({ status: "REJECTED" });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ReviewLifecyclePanel dossier={readyDossier()} />
+      </QueryClientProvider>,
+    );
+    const reason = "Không đủ căn cứ xác nhận.";
+    await user.type(screen.getByLabelText("Lý do quyết định cuối"), reason);
+    const reject = screen.getByRole("button", { name: "Từ chối hồ sơ" });
+    await user.click(reject);
+    expect(decideMock).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText(/không có xung đột lợi ích/i));
+    await user.click(reject);
+    expect(await screen.findByText("Đã từ chối hồ sơ")).toBeTruthy();
+    expect(decideMock).toHaveBeenCalledWith(
+      "dossier-1",
+      "REJECT",
+      reason,
+      true,
+    );
+    expect(screen.queryByText("Đã phê duyệt hồ sơ")).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Quyết định phí hồ sơ" }),
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Về danh sách hồ sơ" })
+        .getAttribute("href"),
+    ).toBe("/admin/reviews");
+    await user.click(screen.getByRole("button", { name: "Phê duyệt hồ sơ" }));
+    expect(decideMock).toHaveBeenCalledTimes(1);
+  });
+
   it("shows submitted criterion conclusions, rationale and cited files to Admin", () => {
     listStaffMock.mockResolvedValue({ data: [], meta: { total: 0 } });
     const report = readyDossier();

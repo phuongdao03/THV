@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AdminUserWorkspace } from "@/components/admin/admin-user-workspace";
 import { AuthUserProvider } from "@/lib/auth/user-context";
@@ -49,7 +49,8 @@ function Wrapper({ children }: { children: ReactNode }) {
 }
 
 describe("AdminUserWorkspace", () => {
-  it("renders real paginated data for desktop and mobile and audits suspension", async () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(adminUsersApi.list).mockResolvedValue({
       success: true,
       data: [
@@ -146,7 +147,39 @@ describe("AdminUserWorkspace", () => {
     vi.mocked(staffInvitationsApi.createTestApplicant).mockResolvedValue({
       id: "invitation-1",
     } as never);
+  });
 
+  it("keeps users.read separate from suspension, test accounts, archive and audit", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthUserProvider
+          user={{
+            id: "reader",
+            email: "reader@example.test",
+            roles: ["USER"],
+            permissions: ["users.read"],
+            accountType: null,
+          }}
+        >
+          <AdminUserWorkspace />
+        </AuthUserProvider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findAllByText("Nguyen Van An")).toHaveLength(2);
+    expect(screen.queryByText("Tạm đình chỉ")).toBeNull();
+    expect(screen.queryByText(/Mời tài khoản TEST/)).toBeNull();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Xem chi tiết" })[0]!,
+    );
+    expect(
+      await screen.findByText(/không có quyền xem nhật ký kiểm toán/),
+    ).toBeTruthy();
+    expect(screen.queryByText("Miễn phí nộp hồ sơ kiểm thử")).toBeNull();
+    expect(auditApi.list).not.toHaveBeenCalled();
+    expect(nominationArchiveApi.list).not.toHaveBeenCalled();
+  });
+
+  it("renders real paginated data for desktop and mobile and audits suspension", async () => {
     render(<AdminUserWorkspace />, { wrapper: Wrapper });
 
     expect(await screen.findAllByText("Nguyen Van An")).toHaveLength(2);

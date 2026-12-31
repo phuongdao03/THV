@@ -3,7 +3,7 @@ import { RoleGate } from "@/components/auth/role-gate";
 
 export default function AdminDepartmentsPage() {
   return (
-    <RoleGate allowed={["SUPER_ADMIN"]} permissions={["hr.departments.manage"]}>
+    <RoleGate allowed={["SUPER_ADMIN"]}>
       <DepartmentWorkspace />
     </RoleGate>
   );

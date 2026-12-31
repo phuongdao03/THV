@@ -110,6 +110,35 @@ npm run gate:document-proof
 Delivery workflows additionally enforce secret scanning, migrations, browser
 journeys, container builds and immutable release artifacts.
 
+The Multi-role QA workflow runs the browser suite nightly. Manual runs can
+select the role matrix, cross-role journeys, the full browser suite, or
+pre-release checks with unit tests, lint, type checks, and the dependency
+security gate. The role matrix can also be limited to one persona. Run it
+locally against the Playwright mock API with the following commands.
+
+```powershell
+$env:E2E_REPORT_DIRECTORY = "playwright-report"
+$env:E2E_STRICT_APPLICATION_SERVER = "1"
+npm --prefix frontend run test:e2e -- production-ux-role-matrix.spec.ts --project=desktop-chrome
+```
+
+Playwright writes HTML, JUnit, and JSON reports by release mode and project. It
+stores screenshots and traces in `tests/test-results/frontend/<mode>/<project>`
+outside the Next.js development server's watch directory. The matrix covers six
+personas, both themes and seven widths. Its manual CI suite can run personas in
+parallel, each with its own runner, mock API, and browser context. Axe runs at
+390 and 1440 px. Navigation timings include local development compilation. The
+nightly workflow also exports the browser route inventory. Delivery exports the
+default role grants from its migrated PostgreSQL database and the documented API
+operations.
+
+With a disposable local Compose stack running, execute
+`python -m app.scripts.smoke_qa_sessions` from `backend/` to verify independent
+Firebase viewer and applicant sessions and logout. The smoke test creates three
+synthetic accounts through the Firebase Auth Emulator. Use a fresh stack to
+reset data. See the [multi-role QA handoff](docs/handoffs/multi-role-qa.md) for
+suite boundaries and report locations.
+
 ## Configuration and security
 
 - Copy `.env.example` only for local development.

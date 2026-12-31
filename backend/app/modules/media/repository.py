@@ -25,12 +25,14 @@ class MediaAssetRepository:
         media_id: UUID,
         *,
         for_update: bool = False,
+        refresh: bool = False,
     ) -> MediaAsset | None:
         statement = select(MediaAsset).where(MediaAsset.id == media_id)
         if for_update:
-            statement = statement.with_for_update().execution_options(
-                populate_existing=True
-            )
+            statement = statement.with_for_update()
+        if for_update or refresh:
+            # A delivery may retain the pre-download instance across transactions.
+            statement = statement.execution_options(populate_existing=True)
         return cast(MediaAsset | None, await self._session.scalar(statement))
 
     async def get_by_upload_session_id(

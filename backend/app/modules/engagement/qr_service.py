@@ -54,6 +54,11 @@ class QrShareLinkService:
             self._links.add(link)
             return token
 
+    async def is_current(self, token: str, work_id: UUID) -> bool:
+        async with self._session.begin():
+            current = await self._links.resolve_public(hash_opaque_token(token))
+            return current is not None and current.public_work_id == work_id
+
     async def resolve_redirect(self, token: str, *, visitor: str) -> str:
         async with self._session.begin():
             resolved = await self._links.resolve_public(hash_opaque_token(token))
@@ -71,7 +76,11 @@ class QrShareLinkService:
                     public_work_id=resolved.public_work_id,
                     metric_date=datetime.now(UTC).date(),
                 )
-            return resolved.slug
+        # A scan may have waited on Redis or a counter update. Check the link
+        # after committing the scan, without replaying its side effects.
+        if not await self.is_current(token, resolved.public_work_id):
+            raise PublicWorkNotFoundError()
+        return resolved.slug
 
     async def revoke(self, principal: AuthPrincipal, *, public_work_id: UUID) -> bool:
         AuthorizationPolicy.require_capability(

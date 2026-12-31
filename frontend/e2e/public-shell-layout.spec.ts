@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("mobile home shows the brand logo and primary actions without opening the menu", async ({
+test("mobile home shows the gold wordmark and primary actions without opening the menu", async ({
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "mobile-chrome");
@@ -8,8 +8,9 @@ test("mobile home shows the brand logo and primary actions without opening the m
 
   const story = page.locator(".public-header .brand-mark");
   await expect(story).toBeVisible();
-  const logo = story.locator(".brand-mark__official-logo");
-  await expect(story.locator("img")).toHaveCount(2);
+  const logo = story.locator(".brand-mark__wordmark-image");
+  await expect(story.locator("img")).toHaveCount(1);
+  await expect(story.locator(".brand-mark__official-logo")).toHaveCount(0);
   await expect(logo).toBeVisible();
   await expect(
     story.locator(
@@ -51,14 +52,34 @@ test("heritage logo fits without covering actions across mobile and tablet width
   const heroLocator = page.locator(".registry-hero");
   await expect(heroLocator).toBeVisible();
 
-  for (const width of [320, 390, 640, 736, 768]) {
+  for (const width of [320, 390, 640, 736, 767, 768, 1440]) {
     await page.setViewportSize({ width, height: 1024 });
     await expect(heroLocator).toBeVisible();
     const hero = await heroLocator.boundingBox();
+    // Sample both rectangles in the same layout pass as the viewport changes.
+    const { frame, seal, center } = await heroLocator.evaluate((hero) => {
+      const measure = (selector: string) => {
+        const { x, y, width, height } = hero
+          .querySelector(selector)!
+          .getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      return {
+        frame: measure(".registry-heritage__logo-frame"),
+        seal: measure(".registry-heritage__logo"),
+        center: document.documentElement.clientWidth / 2,
+      };
+    });
+    expect(frame.width).toBeGreaterThan(0);
+    expect(frame.width).toBeCloseTo(frame.height, 1);
+    expect(Math.abs(seal.x + seal.width / 2 - center)).toBeLessThan(1);
+    for (const key of ["x", "y", "width", "height"] as const) {
+      expect(seal[key]).toBeCloseTo(frame[key], 1);
+    }
     const logo = await page
       .locator(
         width < 768
-          ? ".public-header .brand-mark__official-logo"
+          ? ".public-header .brand-mark__wordmark-image"
           : ".registry-heritage__logo",
       )
       .boundingBox();

@@ -7,6 +7,7 @@ import type {
   MediaUploadCompletion,
 } from "@/lib/api/types";
 import {
+  MediaInspectionRejectedError,
   communityPostImageLimits,
   mediaPolicies,
   MediaUploadValidationError,
@@ -620,6 +621,21 @@ describe("uploadMedia", () => {
       uploadMedia(sizedFile("avatar.png", "image/png", 2_048), "AVATAR"),
     ).rejects.toThrow(/không khớp/i);
     expect(completeSpy).not.toHaveBeenCalled();
+  });
+
+  it("treats immediate inspection rejection as final without polling", async () => {
+    vi.spyOn(mediaApi, "createUploadSignature").mockResolvedValue(
+      authorization,
+    );
+    vi.spyOn(mediaApi, "completeUpload").mockResolvedValue({
+      ...activeAsset,
+      status: "REJECTED",
+    });
+    const poll = vi.spyOn(mediaApi, "getAsset");
+    await expect(
+      uploadMedia(sizedFile("avatar.png", "image/png", 2048), "AVATAR"),
+    ).rejects.toThrow(MediaInspectionRejectedError);
+    expect(poll).not.toHaveBeenCalled();
   });
 
   it("rejects files that do not pass trusted inspection", async () => {

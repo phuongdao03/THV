@@ -1864,6 +1864,8 @@ export interface PublicCatalogPage {
 }
 
 export interface PublicCatalogInitialData {
+  /** Start of this server read, not the publication time of a work. */
+  requestedAt?: number;
   featured?: PublicCatalogWork[];
   works?: PublicCatalogPage;
 }

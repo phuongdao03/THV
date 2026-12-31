@@ -50,7 +50,12 @@ it("marks historical records in the public catalog", () => {
     />,
   );
 
-  expect(screen.getByText("Hồ sơ lịch sử · 2018")).toBeDefined();
+  expect(
+    screen
+      .getByText("Hồ sơ lịch sử · 2018")
+      .closest(".catalog-work-card__meta"),
+  ).not.toBeNull();
+  expect(screen.getByText("Nghệ thuật")).toBeDefined();
 });
 
 it("uses the same branded cover when a selected image disappears", () => {
@@ -59,4 +64,5 @@ it("uses the same branded cover when a selected image disappears", () => {
   const fallback = screen.getByLabelText("Bìa mặc định: Tác phẩm");
   expect(fallback.textContent).toContain("Nghệ thuật");
   expect(fallback.textContent).toContain("Tinh Hoa Việt");
+  expect(screen.getAllByText("Nghệ thuật")).toHaveLength(1);
 });

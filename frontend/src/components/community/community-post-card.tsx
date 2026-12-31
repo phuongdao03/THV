@@ -2,12 +2,12 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bookmark, Heart, Share2 } from "lucide-react";
-import Link from "next/link";
 import { useState } from "react";
 
 import { CommunityPostImages } from "@/components/community/community-post-images";
 import { CommunityRelatedWorkLink } from "@/components/community/community-related-work-link";
 import { CommunityUserIdentity } from "@/components/community/community-user-identity";
+import { IntentLink } from "@/components/ui/intent-link";
 import { communityApi } from "@/lib/api/client";
 import { useAuthUser } from "@/lib/auth/user-context";
 import type {
@@ -71,10 +71,10 @@ function CommunityPostCardContent({
       updatePostCaches(queryClient, post, viewerKey, {
         viewerHasBookmarked: result.isBookmarked,
       });
-      if (!result.isBookmarked)
-        void queryClient.invalidateQueries({
-          queryKey: ["community", "bookmarks"],
-        });
+      void queryClient.invalidateQueries({
+        queryKey: ["community", "bookmarks"],
+        predicate: ({ queryKey }) => queryKey[3] === viewerKey,
+      });
     },
   });
   const displayedLiked = like.isPending ? !liked : liked;
@@ -143,12 +143,12 @@ function CommunityPostCardContent({
           </time>
         </div>
         <h2 className="mt-3 line-clamp-2 break-words text-lg font-semibold leading-snug tracking-tight text-[var(--theme-text)] sm:text-xl">
-          <Link
+          <IntentLink
             className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-accent)] hover:text-[var(--theme-accent)]"
             href={postHref}
           >
             {post.title}
-          </Link>
+          </IntentLink>
         </h2>
         {post.excerpt ? (
           <p className="mt-2 line-clamp-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--theme-muted)]">
@@ -156,7 +156,7 @@ function CommunityPostCardContent({
           </p>
         ) : null}
         {!editorial ? (
-          <Link
+          <IntentLink
             className="mt-1 inline-flex min-h-10 w-fit items-center text-sm font-bold text-[var(--theme-accent)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--theme-accent)]"
             href={postHref}
           >
@@ -164,7 +164,7 @@ function CommunityPostCardContent({
             <span aria-hidden="true" className="ml-1">
               →
             </span>
-          </Link>
+          </IntentLink>
         ) : null}
         <CommunityRelatedWorkLink work={post.relatedWork} />
         {editorial && post.images?.length ? (
@@ -225,20 +225,20 @@ function CommunityPostCardContent({
               </button>
             </>
           ) : (
-            <Link
+            <IntentLink
               className={quickActionClass(false)}
               href={`/login?next=${encodeURIComponent(postHref)}`}
             >
               Đăng nhập để tương tác
-            </Link>
+            </IntentLink>
           )}
-          <Link
+          <IntentLink
             aria-label={`${post.commentCount} bình luận`}
             className={quickActionClass(false)}
             href={`${postHref}#community-comments-title`}
           >
             {post.commentCount} bình luận
-          </Link>
+          </IntentLink>
           <span className="hidden px-2 text-xs text-[var(--theme-muted)] sm:inline">
             {post.viewCount} lượt xem
           </span>

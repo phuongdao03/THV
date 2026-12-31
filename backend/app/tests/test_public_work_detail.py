@@ -1,13 +1,19 @@
 import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
+import httpx
+import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.base import Base
+from app.main import create_application
 from app.modules.dossiers.models import Category
 from app.modules.media.models import MediaAsset, MediaStatus
+from app.modules.public.dependencies import enforce_public_rate_limit
 from app.modules.public.detail_service import PublicWorkDetailService
 from app.modules.public.models import (
     DerivativeStatus,
@@ -18,6 +24,7 @@ from app.modules.public.models import (
     PublicWorkSlugHistory,
     PublicWorkVisibility,
 )
+from app.modules.public.publication_dependencies import get_public_work_detail_service
 from app.modules.public.schemas import PublicWorkDetailProjectionData
 
 
@@ -264,5 +271,105 @@ def test_public_detail_visibility_slug_history_and_allowlist(tmp_path: Path) -> 
                 assert await service.get("old-public-work") is None
                 assert await service.get(str(public_id)) is None
         await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("phase", ["warm", "get", "set"])
+@pytest.mark.parametrize("related", [False, True], ids=["main", "related"])
+@pytest.mark.parametrize("change", ["hide", "private", "unlisted"])
+def test_detail_rechecks_publication_across_cache_io(
+    phase: str, related: bool, change: str
+) -> None:
+    async def exercise() -> None:
+        engine = create_async_engine("sqlite+aiosqlite://")
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        cache = MemoryCache()
+        category = Category(id=uuid4(), code="ART", name="Art", slug="art")
+
+        def published(title: str) -> PublicWork:
+            return PublicWork(
+                id=uuid4(),
+                owner_user_id=uuid4(),
+                dossier_id=uuid4(),
+                slug=title.lower(),
+                title=title,
+                short_description="Example",
+                category_id=category.id,
+                published_at=NOW,
+                publication_status=PublicationStatus.PUBLISHED,
+                visibility=PublicWorkVisibility.PUBLIC,
+            )
+
+        main, sibling, control = (
+            published(name) for name in ("Main", "Sibling", "Control")
+        )
+
+        async def change_visibility() -> None:
+            async with factory.begin() as writer:
+                row = await writer.get(PublicWork, sibling.id if related else main.id)
+                assert row is not None
+                if change == "hide":
+                    row.publication_status = PublicationStatus.HIDDEN
+                else:
+                    row.visibility = (
+                        PublicWorkVisibility.PRIVATE
+                        if change == "private"
+                        else PublicWorkVisibility.UNLISTED
+                    )
+                row.version += 1
+
+        async def service() -> AsyncIterator[PublicWorkDetailService]:
+            async with factory() as session:
+                yield PublicWorkDetailService(session, cache=cache)
+
+        app = create_application()
+        app.dependency_overrides[enforce_public_rate_limit] = lambda: None
+        app.dependency_overrides[get_public_work_detail_service] = service
+        path = f"/api/v1/public/works/{main.id}"
+        try:
+            async with engine.begin() as connection:
+                await connection.run_sync(Base.metadata.create_all)
+            async with factory.begin() as session:
+                session.add_all([category, main, sibling, control])
+
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                if phase != "set":
+                    warm = await client.get(path)
+                    assert warm.status_code == 200
+                    assert "Sibling" in warm.text and "Control" in warm.text
+                    assert len(cache.values) == 1
+                if phase == "warm":
+                    await change_visibility()
+                    response = await client.get(path)
+                else:
+                    operation = cache.get if phase == "get" else cache.set
+
+                    async def commit_during_io(*args: str) -> str | None:
+                        await change_visibility()
+                        return await operation(*args)
+
+                    with patch.object(cache, phase, side_effect=commit_during_io) as io:
+                        response = await client.get(path)
+                        io.assert_awaited_once()
+
+                for result in (response, await client.get(path)):
+                    if not related and change != "unlisted":
+                        assert result.status_code == 404
+                        assert "Main" not in result.text
+                        continue
+                    assert result.status_code == 200
+                    assert result.json()["data"]["title"] == "Main"
+                    assert "Control" in result.text
+                    if related:
+                        assert "Sibling" not in result.text
+                        assert "X-Robots-Tag" not in result.headers
+                    else:
+                        assert result.headers["X-Robots-Tag"] == "noindex, nofollow"
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
 
     asyncio.run(exercise())

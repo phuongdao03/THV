@@ -13,6 +13,7 @@ from app.modules.audit.service import AuditService
 from app.modules.auth.models import User, UserStatus
 from app.modules.auth.security import OutboxPayloadCipher
 from app.modules.auth.session_service import AuthPrincipal
+from app.modules.blockchain.models import Certificate
 from app.modules.dossiers.models import Category
 from app.modules.historical_nominations.models import (
     HistoricalMediaKind,
@@ -125,6 +126,20 @@ def test_admin_and_data_manager_can_publish_legacy_work(
                 )
             await session.commit()
             await session.refresh(draft)
+            # Publication tracks its own status and actor on the historical row.
+            # The original nomination data must remain unchanged across corrections.
+            source = select(
+                HistoricalNomination.id,
+                HistoricalNomination.code,
+                HistoricalNomination.title,
+                HistoricalNomination.subject_name,
+                HistoricalNomination.subject_type,
+                HistoricalNomination.nomination_year,
+                HistoricalNomination.source_kind,
+                HistoricalNomination.created_by_user_id,
+                HistoricalNomination.archive_status,
+            ).where(HistoricalNomination.id == record.id)
+            original = (await session.execute(source)).one()
             await session.commit()
             draft = await HistoricalNominationService(
                 session
@@ -194,6 +209,10 @@ def test_admin_and_data_manager_can_publish_legacy_work(
             )
             assert manager_published.title == updated.title
             assert manager_published.publication_status is PublicationStatus.PUBLISHED
+            assert manager_published.id == work.id
+            assert manager_published.certificate_id is None
+            assert (await session.execute(source)).one() == original
+            assert await session.scalar(select(Certificate.id)) is None
 
         await engine.dispose()
 

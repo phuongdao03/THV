@@ -35,3 +35,21 @@ export function safeLocalDestination(
     return fallback;
   }
 }
+
+// Email links can outlive a session. Never embed credentials or another redirect.
+export function emailDestination(value?: string): string | undefined {
+  if (!value || value.length > 512 || value.includes("#")) return;
+  const local = safeLocalDestination(value, "");
+  // FirebaseExchangeRequest limits next to 512 characters after URL serialization.
+  if (!local || local.length > 512) return;
+  const url = new URL(local, "https://thv.invalid");
+  for (const key of url.searchParams.keys()) {
+    if (
+      /^(token|oobcode|idtoken|access_token|refresh_token|code|next)$/i.test(
+        key,
+      )
+    )
+      return;
+  }
+  return local;
+}

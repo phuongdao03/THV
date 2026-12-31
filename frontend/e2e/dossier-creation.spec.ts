@@ -135,9 +135,23 @@ test("an applicant selects a dossier type and creates a draft", async ({
     .fill("Trung tâm an ninh công nghệ số - THV");
   await page.getByLabel("Loại hình tác phẩm").selectOption("VISUAL_IDENTITY");
   await page.getByRole("button", { name: "Xem lại bản nháp" }).click();
+  await expect(page.getByRole("status").locator("time")).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('[aria-current="step"]')).toContainText(
+    "Xem lại & tạo nháp",
+  );
+  let creates = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/v1/dossiers"
+    )
+      creates++;
+  });
   await page.getByRole("button", { name: "Tạo hồ sơ nháp" }).click();
 
   await expect(page).toHaveURL(
     /\/dossiers\/9155dbf5-bb3e-449d-8bf0-9572cc642cac\?created=1$/,
   );
+  expect(creates).toBe(1);
 });

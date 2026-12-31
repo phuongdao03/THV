@@ -1108,3 +1108,88 @@ describe("HR Excel exports", () => {
     }
   });
 });
+
+describe("public catalog cancellation", () => {
+  it("does not send a read abandoned within the same render cycle", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockClear()
+      .mockRejectedValue(new Error("unexpected fetch"));
+    try {
+      const read = publicApi.works({}, controller.signal);
+      controller.abort();
+      await expect(read).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("forwards cancellation to both public requests", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockClear()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: [],
+            meta: { page: 1, pageSize: 12, total: 0 },
+          }),
+        ),
+      );
+    try {
+      await publicApi.works({ query: "gốm" }, controller.signal);
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, data: [] })),
+      );
+      await publicApi.featuredWorks(3, controller.signal);
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, data: { slug: "demo" } })),
+      );
+      await publicApi.work("demo", controller.signal);
+      expect(fetchMock.mock.calls.map(([, init]) => init?.cache)).toEqual([
+        "no-store",
+        "no-store",
+        "no-store",
+      ]);
+      const signals = fetchMock.mock.calls.map(([, init]) => init?.signal);
+      expect(signals.map((signal) => signal?.aborted)).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      controller.abort();
+      expect(signals.map((signal) => signal?.aborted)).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+  it("retains the catalog GET deadline when a query supplies a signal", async () => {
+    const timeout = new AbortController();
+    const timer = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        timeout.abort(new DOMException("expired", "TimeoutError"));
+        throw init?.signal?.reason;
+      });
+    try {
+      await expect(
+        publicApi.works({}, new AbortController().signal),
+      ).rejects.toMatchObject({ code: "REQUEST_TIMEOUT", status: 408 });
+      expect(timer).toHaveBeenCalledWith(10000);
+    } finally {
+      timer.mockRestore();
+      fetchMock.mockRestore();
+    }
+  });
+});

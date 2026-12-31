@@ -1,4 +1,5 @@
 import asyncio
+from urllib.parse import urlencode
 
 import pytest
 
@@ -8,7 +9,26 @@ from app.modules.auth.firebase_verification_email import (
 )
 
 
-def test_verification_mail_is_branded_and_sent_to_verified_identity() -> None:
+@pytest.mark.parametrize(
+    "destination",
+    [
+        None,
+        "/community/mine?status=DRAFT&page=2",
+        "//other.invalid",
+        "/%2Fother.invalid",
+        "/works?token=fixture",
+        "/works#fragment",
+        "/works?oobCode=fixture",
+        "/works?next=%2Flogin",
+        "/%ZZ",
+        "/community/" + "a" * 501,
+        "/" + "a" * 512,
+        "/works?q=" + "ệ" * 56,
+    ],
+)
+def test_verification_mail_is_branded_and_sent_to_verified_identity(
+    destination: str | None,
+) -> None:
     async def scenario() -> None:
         messages = []
 
@@ -39,7 +59,20 @@ def test_verification_mail_is_branded_and_sent_to_verified_identity() -> None:
             rate_limiter=Limit(),
             app_base_url="https://decu.tinhhoaviet.org.vn",
         )
-        await service.send(id_token="valid-token", client_ip="127.0.0.1")
+        from app.modules.auth.schemas import FirebaseVerificationEmailRequest
+
+        payload = FirebaseVerificationEmailRequest.model_validate(
+            {"idToken": "x" * 120, **({"next": destination} if destination else {})}
+        )
+        await service.send(
+            id_token="valid-token", client_ip="127.0.0.1", destination=payload.next
+        )
+        if destination and destination.startswith("/community/"):
+            assert urlencode({"next": destination}) in messages[0].text
+            assert urlencode({"next": destination}) in messages[0].html
+        else:
+            assert "next=" not in messages[0].text
+            assert "next=" not in messages[0].html
 
         assert len(messages) == 1
         assert messages[0].to == "member@example.com"

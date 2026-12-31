@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { DashboardAuthGuard } from "@/components/auth/dashboard-auth-guard";
-import { DashboardShell } from "@/components/layout/shells";
+import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { PageLoading } from "@/components/ui/page-loading";
 import { accountSetupPath } from "@/lib/auth/account-setup";
 import { safeLocalDestination } from "@/lib/auth/safe-destination";

@@ -2,16 +2,59 @@ import { describe, expect, it } from "vitest";
 
 import nextConfig from "../next.config";
 
+describe("Webpack client chunks", () => {
+  it.each([
+    { dev: false, isServer: false, grouped: true },
+    { dev: true, isServer: false, grouped: false },
+    { dev: false, isServer: true, grouped: false },
+  ])(
+    "groups initial Query modules only in optimized browsers ($dev, $isServer)",
+    ({ dev, isServer, grouped }) => {
+      const cacheGroups = { existing: false };
+      const config = {
+        resolve: { alias: {} },
+        optimization: { splitChunks: { cacheGroups } },
+      };
+      const result = nextConfig.webpack!(config, { dev, isServer } as never);
+      const groups = result.optimization.splitChunks.cacheGroups;
+      expect(groups.existing).toBe(false);
+      if (!grouped) {
+        expect(groups.tanstackQuery).toBeUndefined();
+        return;
+      }
+      expect(groups.tanstackQuery).toMatchObject({
+        chunks: "initial",
+        enforce: true,
+      });
+      const pattern = groups.tanstackQuery.test;
+      expect("/node_modules/@tanstack/query-core/build/index.js").toMatch(
+        pattern,
+      );
+      expect("C:\\node_modules\\@tanstack\\react-query\\index.js").toMatch(
+        pattern,
+      );
+      expect(
+        "/node_modules/@tanstack/react-query-devtools/index.js",
+      ).not.toMatch(pattern);
+    },
+  );
+});
+
 describe("frontend security headers", () => {
   it("allows protected provider media without allowing arbitrary media hosts", async () => {
     const routes = await nextConfig.headers!();
     const policy = routes[0]?.headers.find(
       (header) => header.key === "Content-Security-Policy",
     )?.value;
-    expect(policy).toContain(
-      "media-src 'self' https://api.cloudinary.com https://res.cloudinary.com",
-    );
-    expect(policy).not.toContain("media-src *");
+    expect(
+      policy
+        ?.split("; ")
+        .filter(
+          (rule) => rule.includes("blob:") || rule.startsWith("media-src "),
+        ),
+    ).toEqual([
+      "media-src 'self' https://api.cloudinary.com https://res.cloudinary.com blob:",
+    ]);
   });
 
   it("excludes React Native storage from the browser bundle", () => {

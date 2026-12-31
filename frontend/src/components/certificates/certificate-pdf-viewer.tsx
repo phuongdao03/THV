@@ -40,7 +40,8 @@ export function CertificatePdfViewer({
   const pdfUrl = `/api/v1/certificates/${encodeURIComponent(certificateId)}/pdf?inline=1`;
 
   useEffect(() => {
-    let disposed = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let loadingTask:
       | ReturnType<typeof import("pdfjs-dist").getDocument>
       | undefined;
@@ -51,33 +52,37 @@ export function CertificatePdfViewer({
         setError(false);
         setNativeFallback(false);
         setPdfAvailable(false);
-        const blob = await certificateApi.downloadPdf(certificateId);
-        if (disposed) return;
+        const blob = await certificateApi.downloadPdf(certificateId, signal);
+        if (signal.aborted) return;
         setPdfAvailable(true);
 
         try {
           const pdfjs = await import("pdfjs-dist");
+          if (signal.aborted) return;
+          const bytes = await blob.arrayBuffer();
+          if (signal.aborted) return;
           pdfjs.GlobalWorkerOptions.workerSrc = new URL(
             "pdfjs-dist/build/pdf.worker.min.mjs",
             import.meta.url,
           ).toString();
           loadingTask = pdfjs.getDocument({
-            data: new Uint8Array(await blob.arrayBuffer()),
+            data: new Uint8Array(bytes),
           });
           const pdfDocument = await loadingTask.promise;
+          if (signal.aborted) return;
           const firstPage = await pdfDocument.getPage(1);
-          if (!disposed) setPage(firstPage);
+          if (!signal.aborted) setPage(firstPage);
         } catch {
-          if (!disposed) setNativeFallback(true);
+          if (!signal.aborted) setNativeFallback(true);
         }
       } catch {
-        if (!disposed) setError(true);
+        if (!signal.aborted) setError(true);
       }
     }
 
     void load();
     return () => {
-      disposed = true;
+      controller.abort();
       if (loadingTask) void loadingTask.destroy();
     };
   }, [certificateId, reload]);

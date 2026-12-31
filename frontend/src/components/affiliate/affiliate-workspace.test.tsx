@@ -106,19 +106,37 @@ describe("AffiliateWorkspace", () => {
         commissionLevel: 1,
         commissionAmountMinor: 3000,
         status: "REVERSED",
-        earnedAt: "2026-11-03T00:00:00Z",
+        earnedAt: "2026-12-03T00:00:00Z",
       },
     ]);
     renderWorkspace();
     const filter = await screen.findByRole("combobox", {
       name: "Trạng thái hoa hồng",
     });
+    const month = screen.getByRole("combobox", { name: "Tháng ghi nhận" });
+    fireEvent.change(month, { target: { value: "2026-11" } });
+    expect(screen.getByText("Gói thành viên")).toBeTruthy();
+    expect(screen.queryByText("Dịch vụ quảng cáo")).toBeNull();
+    fireEvent.change(filter, { target: { value: "REVERSED" } });
+    expect(screen.getByText(/Không có khoản phù hợp/)).toBeTruthy();
+    fireEvent.change(month, { target: { value: "2026-12" } });
+    expect(affiliateApi.commissions).toHaveBeenCalledTimes(1);
+    fireEvent.change(month, { target: { value: "" } });
     fireEvent.change(filter, { target: { value: "REVERSED" } });
     expect(screen.getByText("Dịch vụ quảng cáo")).toBeDefined();
     expect(screen.queryByText("Gói thành viên")).toBeNull();
     expect(
       screen.getByText("Khoản này đã bị đảo và không còn khả dụng."),
     ).toBeDefined();
+  });
+
+  it("shows an empty history without filters", async () => {
+    affiliateApi.commissions.mockResolvedValue([]);
+    renderWorkspace();
+    expect(
+      await screen.findByText("Bạn chưa có khoản hoa hồng nào."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
   });
 
   it("copies the short referral code", async () => {

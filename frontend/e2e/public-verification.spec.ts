@@ -121,3 +121,40 @@ test("certificate work action remains readable in light and dark themes", async 
     ).toBeGreaterThanOrEqual(44);
   }
 });
+
+test("public lookup separates a history interruption from certificate validity", async ({
+  page,
+}) => {
+  const number = "THV-2026-7EAEC2D2C99A";
+  let historyRequests = 0;
+  await page.route(
+    `**/verify/certificate/${number}/versions`,
+    async (route) => {
+      if (++historyRequests === 1)
+        await route.fulfill({ status: 503, json: { success: false } });
+      else await route.continue();
+    },
+  );
+  await page.goto("/verify");
+  const lookup = page.getByLabel("Thông tin cần tra cứu");
+  await lookup.fill(number);
+  await lookup.press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Tải lại lịch sử" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Chưa có lịch sử công khai bổ sung."),
+  ).toHaveCount(0);
+  await expect(page.locator(".digital-certificate")).toBeVisible();
+  await page.getByRole("button", { name: "Tải lại lịch sử" }).click();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Phiên bản 1" }),
+  ).toBeVisible();
+  expect(historyRequests).toBe(2);
+  await page.getByLabel("Cách tra cứu").selectOption("transaction");
+  await expect(lookup).toHaveValue("");
+  await expect(page.locator(".digital-certificate")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Tìm mã ở đâu?" }),
+  ).toBeVisible();
+});

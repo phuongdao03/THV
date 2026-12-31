@@ -80,6 +80,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
                 "request_completed",
                 extra={
                     "action": f"{request.method} {route_path}",
+                    "status_code": response.status_code,
                     "duration_ms": round((perf_counter() - started_at) * 1000, 2),
                     "request_id": request_id,
                 },

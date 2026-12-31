@@ -667,42 +667,29 @@ class MediaService:
         )
 
     async def download_community_post_image(self, media_id: UUID) -> MediaContentView:
-        async with self._session.begin():
-            asset = await self._repository.get_by_id(media_id)
-            self._require_community_post_image(asset)
-            snapshot = _retained_image_snapshot(asset)
-        try:
-            content = await read_retained_content(
-                snapshot,
-                self._gateway,
-                self._encryption_keyring,
-            )
-        except MediaContentTooLargeError:
-            raise MediaInvalidStateError() from None
-        async with self._session.begin():
-            current = await self._repository.get_by_id(media_id)
-            self._require_community_post_image(current)
-            if (
-                current is None
-                or current.sha256 != snapshot.sha256
-                or current.mime_type != snapshot.mime_type
-            ):
-                raise MediaNotFoundError()
-        extension = {
-            "image/jpeg": "jpg",
-            "image/png": "png",
-            "image/webp": "webp",
-        }[snapshot.mime_type]
-        return MediaContentView(
-            content=content,
-            mime_type=snapshot.mime_type,
-            filename=f"community-image.{extension}",
+        return await self._download_community_image(
+            media_id, self._require_community_post_image, "community-image"
         )
 
     async def download_community_avatar(self, media_id: UUID) -> MediaContentView:
+        return await self._download_community_image(
+            media_id, self._require_community_avatar, "community-avatar"
+        )
+
+    async def download_community_cover(self, media_id: UUID) -> MediaContentView:
+        return await self._download_community_image(
+            media_id, self._require_community_cover, "community-cover"
+        )
+
+    async def _download_community_image(
+        self,
+        media_id: UUID,
+        require_image: Callable[[MediaAsset | None], None],
+        name: str,
+    ) -> MediaContentView:
         async with self._session.begin():
-            asset = await self._repository.get_by_id(media_id)
-            self._require_community_avatar(asset)
+            asset = await self._repository.get_by_id(media_id, refresh=True)
+            require_image(asset)
             snapshot = _retained_image_snapshot(asset)
         try:
             content = await read_retained_content(
@@ -713,8 +700,8 @@ class MediaService:
         except MediaContentTooLargeError:
             raise MediaInvalidStateError() from None
         async with self._session.begin():
-            current = await self._repository.get_by_id(media_id)
-            self._require_community_avatar(current)
+            current = await self._repository.get_by_id(media_id, refresh=True)
+            require_image(current)
             if (
                 current is None
                 or current.sha256 != snapshot.sha256
@@ -729,31 +716,7 @@ class MediaService:
         return MediaContentView(
             content=content,
             mime_type=snapshot.mime_type,
-            filename=f"community-avatar.{extension}",
-        )
-
-    async def download_community_cover(self, media_id: UUID) -> MediaContentView:
-        async with self._session.begin():
-            asset = await self._repository.get_by_id(media_id)
-            self._require_community_cover(asset)
-            snapshot = _retained_image_snapshot(asset)
-        try:
-            content = await read_retained_content(
-                snapshot,
-                self._gateway,
-                self._encryption_keyring,
-            )
-        except MediaContentTooLargeError:
-            raise MediaInvalidStateError() from None
-        extension = {
-            "image/jpeg": "jpg",
-            "image/png": "png",
-            "image/webp": "webp",
-        }[snapshot.mime_type]
-        return MediaContentView(
-            content=content,
-            mime_type=snapshot.mime_type,
-            filename=f"community-cover.{extension}",
+            filename=f"{name}.{extension}",
         )
 
     async def get_asset(
@@ -1006,7 +969,7 @@ class MediaService:
         principal: AuthPrincipal,
         media_id: UUID,
     ) -> MediaAsset:
-        asset = await self._repository.get_by_id(media_id)
+        asset = await self._repository.get_by_id(media_id, refresh=True)
         if asset is None:
             raise MediaNotFoundError()
         if asset.owner_user_id == principal.user_id:

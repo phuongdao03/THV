@@ -13,6 +13,9 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.db.base import Base
 from app.modules.audit.models import AuditLog
 from app.modules.auth.models import User, UserStatus
+from app.modules.dossiers import (
+    models as dossier_models,  # noqa: F401 - register upload FK target
+)
 from app.modules.media.encryption import DocumentEncryptionKeyring
 from app.modules.media.errors import MediaProviderUnavailableError
 from app.modules.media.gateway import ProviderAssetMetadata, StoredEncryptedAsset

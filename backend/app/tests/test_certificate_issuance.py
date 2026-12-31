@@ -561,19 +561,39 @@ def test_version_pdf_preserves_anchored_metadata() -> None:
     asyncio.run(scenario())
 
 
-def test_successful_issuance_is_audited_once_across_worker_replay() -> None:
+@pytest.mark.parametrize("render_fails_once", [False, True])
+def test_successful_issuance_is_audited_once_across_worker_replay(
+    render_fails_once: bool,
+) -> None:
     async def scenario() -> None:
         service, engine, dossier_id = await _issuance_service(DossierStatus.ANCHORED)
+        if render_fails_once:
+            with pytest.raises(CertificateGenerationError):
+                await service.process_issuance(dossier_id)
+            # A retried delivery cannot depend on the previous session's identity map.
+            service._session.expunge_all()  # noqa: SLF001
         service._renderer = cast(CertificatePdfRenderer, SuccessfulRenderer())  # noqa: SLF001
         service._storage = cast(CertificateStorage, SuccessfulStorage())  # noqa: SLF001
 
         first = await service.process_issuance(dossier_id)
+        service._session.expunge_all()  # noqa: SLF001
         second = await service.process_issuance(dossier_id)
         assert first is not None and second is not None
         assert first.id == second.id
         assert first.pdf_ready is True
 
         async with service._session.begin():  # noqa: SLF001
+            session = service._session  # noqa: SLF001
+            issued = await session.scalars(
+                select(Certificate.id).where(Certificate.dossier_id == dossier_id)
+            )
+            assert issued.one() == first.id
+            versions = await session.scalars(
+                select(CertificateVersion.version_no).where(
+                    CertificateVersion.certificate_id == first.id
+                )
+            )
+            assert versions.one() == 1
             public_work = await PublicWorkRepository(
                 service._session  # noqa: SLF001
             ).get_by_dossier_id(dossier_id)

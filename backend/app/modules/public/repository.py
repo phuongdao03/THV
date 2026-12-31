@@ -249,7 +249,10 @@ class PublicRepository:
                 (CertificateVersion.status == CertificateVersionStatus.ACTIVE).desc(),
                 Certificate.issued_at.desc(),
             ).limit(1)
-        result = await self._session.execute(statement)
+        # A second lookup in the same session must refresh already-loaded rows.
+        result = await self._session.execute(
+            statement.execution_options(populate_existing=True)
+        )
         row = result.first() if prefer_active else result.one_or_none()
         if row is None:
             return None

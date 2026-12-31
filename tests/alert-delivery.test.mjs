@@ -9,6 +9,41 @@ import { promisify } from "node:util";
 import test from "node:test";
 
 const exec = promisify(execFile);
+
+test("queue alerts retain their signal, on-call route and runbook section", async () => {
+  const policy = await readFile(
+    new URL(
+      "../infrastructure/monitoring/alert-policies.yaml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const alerts = policy.split(/^  - name: /m);
+  for (const [name, signal] of [
+    ["queue_backlog", "celery_queue_oldest_message_seconds"],
+    ["durable_job_queue_age", "durable_job_oldest_queued_seconds"],
+  ]) {
+    const matches = alerts.filter((block) => block.split(/\r?\n/)[0] === name);
+    assert.equal(matches.length, 1, name);
+    const [block] = matches;
+    assert.match(block, new RegExp("^    signal: " + signal + "\\r?$", "m"));
+    assert.match(block, /^    route: platform-on-call\r?$/m);
+    assert.match(block, /^    severity: page\r?$/m);
+    const link = block.match(
+      /^    runbook: (docs\/runbooks\/[\w-]+\.md)#([\w-]+)\r?$/m,
+    );
+    assert.ok(link, name);
+    const guide = await readFile(
+      new URL("../" + link[1], import.meta.url),
+      "utf8",
+    );
+    const sections = guide
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("## "))
+      .map((line) => line.slice(3).toLowerCase().replaceAll(" ", "-"));
+    assert.ok(sections.includes(link[2]), link[0]);
+  }
+});
 const probe = fileURLToPath(
   new URL(
     "../infrastructure/scripts/probe-alert-delivery.mjs",

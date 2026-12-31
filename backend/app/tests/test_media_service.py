@@ -26,6 +26,7 @@ from app.modules.media.encryption import DocumentEncryptionKeyring
 from app.modules.media.errors import (
     MediaForbiddenError,
     MediaInvalidStateError,
+    MediaNotFoundError,
     MediaSignatureInvalidError,
     MediaUploadMetadataMismatchError,
     MediaValidationError,
@@ -628,6 +629,132 @@ def test_deleted_community_image_retries_provider_and_backup_purge() -> None:
     asyncio.run(exercise())
 
 
+async def _store_encrypted_media(keyring, gateway, session_factory, owner):
+    media_id = uuid4()
+    content = b"private file bytes"
+    digest = hashlib.sha256(content).hexdigest()
+    encrypted = keyring.encrypt(content, media_id=media_id, sha256=digest)
+    gateway.download_content = encrypted.ciphertext
+    asset = MediaAsset(
+        id=media_id,
+        owner_user_id=owner.user_id,
+        cloudinary_public_id="private/plaintext-removed",
+        cloudinary_version=1,
+        resource_type="image",
+        access_mode="authenticated",
+        original_filename="portrait.png",
+        mime_type="image/png",
+        bytes=len(content),
+        sha256=digest,
+        status=MediaStatus.ACTIVE,
+        confidentiality=MediaConfidentiality.PRIVATE,
+        encryption_status=MediaEncryptionStatus.ENCRYPTED,
+        encryption_algorithm="AES-256-GCM",
+        encryption_key_id=encrypted.key_id,
+        encryption_nonce=encrypted.nonce,
+        encryption_tag=encrypted.tag,
+        encrypted_object_public_id="private/ciphertext",
+        encrypted_object_version=9,
+        encrypted_bytes=len(encrypted.ciphertext),
+        encrypted_at=NOW,
+    )
+    async with session_factory() as session:
+        session.add(asset)
+        await session.commit()
+
+    return media_id, content
+
+
+@pytest.mark.parametrize(
+    "status", [MediaStatus.QUARANTINED, MediaStatus.REJECTED, MediaStatus.DELETED]
+)
+def test_private_delivery_rechecks_status_after_storage_read(status, monkeypatch):
+    async def exercise():
+        keyring = DocumentEncryptionKeyring(
+            active_key_id="document-v1", keys={"document-v1": b"k" * 32}
+        )
+        service, gateway, sessions, engine, users = await _build_service(
+            encryption_keyring=keyring
+        )
+        owner = _principal(users["owner"])
+        try:
+            media_id, _ = await _store_encrypted_media(
+                keyring, gateway, sessions, owner
+            )
+            signed = await service.create_signed_url(owner, media_id)
+            assert signed.url == f"/api/v1/media/{media_id}/content"
+            download = gateway.download_asset
+            reads = 0
+
+            async def read_then_revoke(**kwargs):
+                nonlocal reads
+                reads += 1
+                data = await download(**kwargs)
+                async with sessions.begin() as writer:
+                    asset = await writer.get(MediaAsset, media_id)
+                    asset.status = status
+                return data
+
+            monkeypatch.setattr(gateway, "download_asset", read_then_revoke)
+            with pytest.raises(MediaInvalidStateError):
+                await service.download_content(owner, media_id)
+            with pytest.raises(MediaInvalidStateError):
+                await service.download_content(owner, media_id)
+            with pytest.raises(MediaInvalidStateError):
+                await service.create_signed_url(owner, media_id)
+            assert reads == 1
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("purpose", "method"),
+    [
+        (MediaPurpose.COMMUNITY_POST, "download_community_post_image"),
+        (MediaPurpose.AVATAR, "download_community_avatar"),
+        (MediaPurpose.COMMUNITY_COVER, "download_community_cover"),
+    ],
+)
+def test_community_delivery_rechecks_inspection_after_read(
+    purpose, method, monkeypatch
+):
+    async def exercise():
+        keyring = DocumentEncryptionKeyring(
+            active_key_id="document-v1", keys={"document-v1": b"k" * 32}
+        )
+        service, gateway, sessions, engine, users = await _build_service(
+            encryption_keyring=keyring
+        )
+        try:
+            media_id, content = await _store_encrypted_media(
+                keyring, gateway, sessions, _principal(users["owner"])
+            )
+            async with sessions.begin() as writer:
+                asset = await writer.get(MediaAsset, media_id)
+                asset.purpose = purpose.value
+                asset.inspected_at = NOW
+            deliver = getattr(service, method)
+            assert (await deliver(media_id)).content == content
+            download = gateway.download_asset
+
+            async def read_then_reject(**kwargs):
+                data = await download(**kwargs)
+                async with sessions.begin() as writer:
+                    asset = await writer.get(MediaAsset, media_id)
+                    asset.status = MediaStatus.REJECTED
+                return data
+
+            monkeypatch.setattr(gateway, "download_asset", read_then_reject)
+            with pytest.raises(MediaNotFoundError):
+                await deliver(media_id)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("single_copy", [False, True])
 def test_private_delivery_decrypts_only_after_owner_authorization(
     single_copy: bool,
@@ -641,37 +768,9 @@ def test_private_delivery_decrypts_only_after_owner_authorization(
             encryption_keyring=keyring, single_copy_storage_enabled=single_copy
         )
         owner = _principal(users["owner"])
-        media_id = uuid4()
-        content = b"private file bytes"
-        digest = hashlib.sha256(content).hexdigest()
-        encrypted = keyring.encrypt(content, media_id=media_id, sha256=digest)
-        gateway.download_content = encrypted.ciphertext
-        asset = MediaAsset(
-            id=media_id,
-            owner_user_id=owner.user_id,
-            cloudinary_public_id="private/plaintext-removed",
-            cloudinary_version=1,
-            resource_type="image",
-            access_mode="authenticated",
-            original_filename="portrait.png",
-            mime_type="image/png",
-            bytes=len(content),
-            sha256=digest,
-            status=MediaStatus.ACTIVE,
-            confidentiality=MediaConfidentiality.PRIVATE,
-            encryption_status=MediaEncryptionStatus.ENCRYPTED,
-            encryption_algorithm="AES-256-GCM",
-            encryption_key_id=encrypted.key_id,
-            encryption_nonce=encrypted.nonce,
-            encryption_tag=encrypted.tag,
-            encrypted_object_public_id="private/ciphertext",
-            encrypted_object_version=9,
-            encrypted_bytes=len(encrypted.ciphertext),
-            encrypted_at=NOW,
+        media_id, content = await _store_encrypted_media(
+            keyring, gateway, session_factory, owner
         )
-        async with session_factory() as session:
-            session.add(asset)
-            await session.commit()
 
         delivery = await service.download_content(owner, media_id)
         assert delivery.content == content

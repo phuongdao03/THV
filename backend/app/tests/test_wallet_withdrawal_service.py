@@ -86,6 +86,86 @@ async def _prepared_withdrawal(
     return payment_service, sessions, engine, owner, cipher, bank_id
 
 
+def test_withdrawal_retry_after_committed_response_is_lost() -> None:
+    import base64
+    from types import SimpleNamespace
+
+    import httpx
+    from fastapi import FastAPI
+    from pydantic import SecretStr
+
+    from app.api.v1 import wallet_withdrawals
+    from app.modules.auth.dependencies import (
+        get_csrf_protected_principal,
+        get_session,
+        get_settings,
+    )
+
+    class DropResponse(httpx.ASGITransport):
+        async def handle_async_request(self, request):
+            response = await super().handle_async_request(request)
+            assert response.status_code == 200
+            await response.aclose()
+            raise httpx.ReadTimeout("Lost response", request=request)
+
+    async def exercise() -> None:
+        _, sessions, engine, owner, _, bank_id = await _prepared_withdrawal()
+        app = FastAPI()
+        app.include_router(wallet_withdrawals.router)
+
+        async def session_dep():
+            async with sessions() as session:
+                yield session
+
+        @app.middleware("http")
+        async def request_id(request, call_next):
+            request.state.request_id = "withdrawal-test"
+            return await call_next(request)
+
+        app.dependency_overrides[get_session] = session_dep
+        app.dependency_overrides[get_csrf_protected_principal] = lambda: owner
+        app.dependency_overrides[get_settings] = lambda: SimpleNamespace(
+            wallet_withdrawal_enabled=True,
+            payment_provider="mock",
+            pii_encryption_key=SecretStr(base64.b64encode(b"f" * 32).decode()),
+        )
+
+        async def send(transport):
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://test"
+            ) as client:
+                return await client.post(
+                    "/api/v1/wallet/withdrawals",
+                    json={"amountMinor": 500_000, "bankAccountId": str(bank_id)},
+                    headers={"Idempotency-Key": "retry-after-timeout"},
+                )
+
+        try:
+            with pytest.raises(httpx.ReadTimeout):
+                await send(DropResponse(app=app))
+            async with sessions() as session:
+                original = (await session.scalars(select(WithdrawalRequest.id))).one()
+            response = await send(httpx.ASGITransport(app=app))
+            assert response.status_code == 200
+            data = response.json()["data"]
+            assert data["id"] == str(original)
+            assert data["status"] == "PENDING_REVIEW"
+            assert data["accountNumberMasked"].endswith("6789")
+            async with sessions() as session:
+                assert (
+                    await session.scalars(select(WithdrawalRequest.id))
+                ).one() == original
+                ledger = FinanceLedger(session)
+                available, reserved = await ledger.user_accounts(owner.user_id)
+                assert await ledger.balance(available.id) == 300_000
+                assert await ledger.balance(reserved.id) == 500_000
+                assert await session.scalar(select(PayoutAttempt.id)) is None
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
 def test_withdrawal_request_reserves_only_commission_and_is_idempotent() -> None:
     async def exercise() -> None:
         (

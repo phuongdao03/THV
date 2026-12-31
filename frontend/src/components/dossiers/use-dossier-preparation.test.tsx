@@ -55,6 +55,7 @@ function Harness({ owner = "owner-1" }: { owner?: string }) {
         value={value.values.title}
         onChange={(event) => setValue(payload(event.target.value))}
       />
+      <span data-testid="saved-at">{recovery.savedAt}</span>
       <output>
         {recovery.conflict
           ? "conflict"
@@ -369,4 +370,30 @@ it("clears tab recovery and stops old writes on logout", async () => {
   );
   expect(sessionStorage.getItem("thv:dossier-preparation:owner-1")).toBeNull();
   expect(api.savePreparation).toHaveBeenCalledTimes(1);
+});
+
+it("shows only the confirmed save time for the current owner", async () => {
+  const updatedAt = "2026-10-10T10:00:00Z";
+  api.getPreparation.mockResolvedValueOnce({
+    ownerUserId: "owner-1",
+    revision: 2,
+    payload: payload("Đã lưu"),
+    updatedAt,
+  });
+  const { rerender } = render(<Harness />);
+  await screen.findByDisplayValue("Đã lưu");
+  expect(screen.getByTestId("saved-at").textContent).toBe(updatedAt);
+  fireEvent.change(screen.getByLabelText("Title"), {
+    target: { value: "Chưa lưu" },
+  });
+  expect(screen.getByTestId("saved-at").textContent).toBe("");
+  api.getPreparation.mockResolvedValueOnce({
+    ownerUserId: "owner-2",
+    revision: 0,
+    payload: null,
+    updatedAt: null,
+  });
+  rerender(<Harness owner="owner-2" />);
+  await screen.findByDisplayValue("");
+  expect(screen.getByTestId("saved-at").textContent).toBe("");
 });

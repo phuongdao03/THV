@@ -32,11 +32,31 @@ records.
 Compare 5xx endpoints by request ID, check dependency readiness and the latest
 release. Roll back above twice baseline or when a new error type is sustained.
 
+For offline review, pipe a complete, sanitized `thv_edge` access log sample into
+`node infrastructure/scripts/validate-edge-log.mjs --window-end 2026-12-29T05:05:00Z`.
+Replace the UTC timestamp with the exclusive end of the five-minute interval.
+The tool checks every record and counts only those in the interval. An empty
+interval or malformed input exits 1. On success, inspect `aboveThreshold` for a
+ratio strictly above 2%. Exit 0 means the sample was readable.
+
+This comparison covers all logged traffic, including frontend requests. The log
+omits paths, so confirm the API rate independently. Check for missing or
+overlapping log segments before interpreting counts. For Nginx-generated 502
+responses the request ID may only be available in the access log. Use timestamp,
+status and duration to narrow the search. Avoid forwarding raw logs.
+
 ## Queue backlog
 
 Check Redis health, worker heartbeat and oldest message age. Restart one worker
 only after confirming tasks are idempotent. Scale workers gradually; never purge
 the queue as a recovery shortcut.
+
+For the Celery queue, platform-on-call checks oldest message age above 300
+seconds for 10 minutes. For durable jobs use the separate
+[durable job thresholds](durable-job-operations.md#alert-thresholds). During an
+approved drill, verify one notification per continuous breach, recovery on a
+healthy sample and a new notification for a later breach. Missing telemetry
+cannot confirm recovery.
 
 ## Database
 

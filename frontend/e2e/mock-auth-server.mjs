@@ -698,7 +698,10 @@ function envelope(data) {
   });
 }
 
-function paginatedEnvelope(data, { page = 1, pageSize = 20 } = {}) {
+function paginatedEnvelope(
+  data,
+  { page = 1, pageSize = 20, total = data.length } = {},
+) {
   return JSON.stringify({
     success: true,
     data,
@@ -706,7 +709,7 @@ function paginatedEnvelope(data, { page = 1, pageSize = 20 } = {}) {
       requestId: "e2e-request",
       page,
       pageSize,
-      total: data.length,
+      total,
     },
   });
 }
@@ -742,6 +745,7 @@ function send(response, status, body, headers = {}) {
   response.end(body);
 }
 
+let interruptedUploadBytes = 0;
 const server = createServer(async (request, response) => {
   const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
   const cookieHeader = request.headers.cookie ?? "";
@@ -1342,7 +1346,54 @@ const server = createServer(async (request, response) => {
     );
     return;
   }
+  if (
+    request.method === "GET" &&
+    path === "/api/v1/public/works/video-mau/media/cover"
+  ) {
+    response.writeHead(200, { "Content-Type": "image/webp" });
+    response.end(
+      readFileSync(
+        new URL(
+          "../public/assets/institution/gallery-06-large.webp",
+          import.meta.url,
+        ),
+      ),
+    );
+    return;
+  }
   if (request.method === "GET" && path === "/api/v1/public/works") {
+    const params = new URL(request.url, "http://127.0.0.1").searchParams;
+    if (params.get("query") === "video") {
+      // Keep the work with a detail fixture on the second catalog page.
+      const items = Array.from({ length: 12 }, (_, index) => ({
+        ...catalogWork,
+        id: `32324c61-89fd-44c2-b803-${String(index + 1).padStart(12, "0")}`,
+        slug: `video-mau-${index + 1}`,
+        title: `Video mẫu ${index + 1}`,
+        isFeatured: false,
+      }));
+      items.push(catalogWork);
+      const covered = items.map((item, index) => ({
+        ...item,
+        thumbnailUrl: `/api/v1/public/works/video-mau/media/cover?cover=true&item=${index + 1}`,
+        thumbnailAltText: item.title,
+      }));
+      const page = Number(params.get("page") ?? 1);
+      const pageSize = Number(params.get("pageSize") ?? 12);
+      send(
+        response,
+        200,
+        paginatedEnvelope(
+          covered.slice((page - 1) * pageSize, page * pageSize),
+          {
+            page,
+            pageSize,
+            total: items.length,
+          },
+        ),
+      );
+      return;
+    }
     send(response, 200, paginatedEnvelope([catalogWork]));
     return;
   }
@@ -2189,6 +2240,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.method === "POST" && path === "/api/e2e/reset-needs-supplement") {
+    interruptedUploadBytes = 0;
     dossier = {
       id: dossierId,
       code: "THV-2026-SUPPLEMENT001",
@@ -3571,6 +3623,26 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.method === "GET" && path === "/api/v1/auth/me" && authenticated) {
+    if (sessionPersona === "applicant-reviewer") {
+      send(
+        response,
+        200,
+        envelope({ ...applicantUser, roles: ["USER", "MODERATOR"] }),
+      );
+      return;
+    }
+    if (sessionPersona === "attendance-only") {
+      send(
+        response,
+        200,
+        envelope({
+          ...user,
+          isEmployee: true,
+          permissions: ["hr.attendance.read"],
+        }),
+      );
+      return;
+    }
     send(
       response,
       200,
@@ -4111,7 +4183,31 @@ const server = createServer(async (request, response) => {
     );
     return;
   }
+  if (
+    request.method === "POST" &&
+    path === "/api/cloudinary/interrupt-upload"
+  ) {
+    // Drop the upstream socket inside the file part. Retain only the byte count.
+    request.on("data", (chunk) => {
+      interruptedUploadBytes += chunk.length;
+      if (interruptedUploadBytes >= 16384) request.destroy();
+    });
+    request.once("end", () => response.destroy());
+    return;
+  }
+  if (request.method === "GET" && path === "/api/e2e/interrupted-upload") {
+    send(response, 200, JSON.stringify({ received: interruptedUploadBytes }));
+    return;
+  }
   if (request.method === "POST" && path === "/api/cloudinary/upload") {
+    // A successful retry must finish streaming before the mock acknowledges it.
+    let received = 0;
+    try {
+      for await (const chunk of request) received += chunk.length;
+    } catch (error) {
+      if (request.aborted) return;
+      throw error;
+    }
     send(
       response,
       200,
@@ -4120,6 +4216,7 @@ const server = createServer(async (request, response) => {
         signature: "b".repeat(40),
         version: 1,
       }),
+      { "X-E2E-Upload-Bytes": String(received) },
     );
     return;
   }
@@ -4275,6 +4372,37 @@ const server = createServer(async (request, response) => {
       isActive: true,
     };
     const demoData = {
+      "/api/v1/vouchers/mine": [],
+      "/api/v1/dossiers/summary": {
+        total: dossier ? 1 : 0,
+        actionNeeded: Number(
+          ["DRAFT", "NEEDS_SUPPLEMENT", "PAYMENT_PENDING"].includes(
+            dossier?.status,
+          ),
+        ),
+        inProgress: Number(
+          [
+            "SUBMITTED",
+            "PRECHECK",
+            "UNDER_REVIEW",
+            "COUNCIL_REVIEW",
+            "APPROVED",
+            "PAID",
+            "ANCHOR_PENDING",
+            "ANCHORED",
+          ].includes(dossier?.status),
+        ),
+        completed: Number(
+          [
+            "CERTIFICATE_ISSUED",
+            "PUBLISHED",
+            "REJECTED",
+            "REVOKED",
+            "CANCELLED",
+          ].includes(dossier?.status),
+        ),
+        byStatus: dossier ? { [dossier.status]: 1 } : {},
+      },
       "/api/v1/wallet": {
         balanceMinor: 1_250_000,
         currency: "VND",

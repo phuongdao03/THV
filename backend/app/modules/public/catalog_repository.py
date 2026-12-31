@@ -298,6 +298,7 @@ class PublicWorkRepository:
         work_id: UUID,
         *,
         for_update: bool = False,
+        refresh: bool = False,
     ) -> PublicWorkPublicationContext | None:
         ready_video = exists(
             select(PublicWorkMedia.id).where(
@@ -352,9 +353,9 @@ class PublicWorkRepository:
             )
         )
         if for_update:
-            statement = statement.with_for_update(of=PublicWork).execution_options(
-                populate_existing=True
-            )
+            statement = statement.with_for_update(of=PublicWork)
+        if for_update or refresh:
+            statement = statement.execution_options(populate_existing=True)
         row = (await self._session.execute(statement)).one_or_none()
         if row is None:
             return None
@@ -693,6 +694,37 @@ class PublicWorkRepository:
             )
         )
         return int(total or 0) == len(work_ids)
+
+    async def detail_visibility(
+        self, work_id: UUID, related_ids: tuple[UUID, ...], *, now: datetime
+    ) -> dict[UUID, PublicWorkVisibility]:
+        # Select columns directly: the session may still hold entities loaded
+        # before the cache operation. Only the requested work may be unlisted.
+        rows = await self._session.execute(
+            select(PublicWork.id, PublicWork.visibility)
+            .join(Category, Category.id == PublicWork.category_id)
+            .where(
+                PublicWork.id.in_((work_id, *related_ids)),
+                _exclude_test_dossiers(),
+                PublicWork.publication_status == PublicationStatus.PUBLISHED,
+                PublicWork.deleted_at.is_(None),
+                PublicWork.published_at.is_not(None),
+                or_(
+                    and_(
+                        PublicWork.id == work_id,
+                        PublicWork.visibility.in_(
+                            (PublicWorkVisibility.PUBLIC, PublicWorkVisibility.UNLISTED)
+                        ),
+                    ),
+                    and_(
+                        PublicWork.visibility == PublicWorkVisibility.PUBLIC,
+                        PublicWork.published_at <= now,
+                        Category.is_active.is_(True),
+                    ),
+                ),
+            )
+        )
+        return {key: visibility for key, visibility in rows}
 
     async def get_public_work_detail(self, work_id: UUID) -> PublicWorkDetailRow | None:
         row = (

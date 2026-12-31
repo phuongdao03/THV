@@ -2,6 +2,80 @@ import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { expectDocumentToFit } from "./responsive-layout";
 
+test("home avoids speculative guest actions before opening the library", async ({
+  page,
+}) => {
+  const speculative = new Set<string>();
+  const secondary = new Set([
+    "/community",
+    "/verify",
+    "/process",
+    "/install",
+    "/login",
+    "/register",
+    "/dossiers/new",
+  ]);
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.headers()["next-router-prefetch"] && secondary.has(pathname))
+      speculative.add(pathname);
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("navigation", { name: "Bắt đầu đề cử" }),
+  ).toBeVisible();
+  const library = page
+    .getByRole("link", { name: "Khám phá đề cử", exact: true })
+    .first();
+  await library.focus();
+  expect([...speculative]).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/works$/);
+  await page.goBack();
+  await expect(library).toBeVisible();
+});
+
+test.describe("desktop hero image selection", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+
+  test("loads each topic once at the smallest sufficient width", async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.resourceType() === "image") requests.push(request.url());
+    });
+    await page.goto("/");
+    const topics = page.locator('#gioi-thieu a[href^="/works?"] img');
+    await expect(topics).toHaveCount(3);
+    const images = await topics.evaluateAll(async (nodes) =>
+      Promise.all(
+        nodes.map(async (node) => {
+          const image = node as HTMLImageElement;
+          await image.decode();
+          return {
+            src: image.currentSrc,
+            width: image.getBoundingClientRect().width,
+          };
+        }),
+      ),
+    );
+    for (const [index, image] of images.entries()) {
+      const selected = new URL(image.src).searchParams;
+      const source = selected.get("url");
+      expect(source).toBeTruthy();
+      expect(
+        requests.filter(
+          (url) => new URL(url).searchParams.get("url") === source,
+        ),
+      ).toEqual([image.src]);
+      const width = Number(selected.get("w"));
+      expect(width).toBeGreaterThanOrEqual(image.width * 2);
+      expect(width).toBeLessThanOrEqual(index === 0 ? 1920 : 640);
+    }
+  });
+});
+
 test("home prioritizes evidence and fits every target width in both themes", async ({
   page,
 }, info) => {
@@ -41,24 +115,33 @@ test("home prioritizes evidence and fits every target width in both themes", asy
         name: "Tra cứu đề cử",
         exact: true,
       });
-      if (width < 768) {
-        await expect(quickSearch).toBeVisible();
-        await expect(quickSearch.getByRole("searchbox")).toHaveCSS(
-          "font-size",
-          "16px",
-        );
+      await expect(quickSearch).toBeVisible();
+      await expect(quickSearch.getByRole("searchbox")).toHaveCSS(
+        "font-size",
+        "16px",
+      );
+      const searchBox = (await quickSearch.boundingBox())!;
+      expect(
+        Math.abs(searchBox.x + searchBox.width / 2 - width / 2),
+      ).toBeLessThan(12);
+      const submit = page.locator('#gioi-thieu a[href="/dossiers/new"]');
+      await expect(submit).toBeVisible();
+      const action = (await submit.boundingBox())!;
+      expect(action.height).toBeGreaterThanOrEqual(44);
+      expect(action.y).toBeGreaterThanOrEqual(searchBox.y + searchBox.height);
+      const pictures = page.locator('#gioi-thieu a[href^="/works?"] img');
+      await expect(pictures).toHaveCount(3);
+      const lead = (await pictures.nth(0).boundingBox())!;
+      const left = (await pictures.nth(1).boundingBox())!;
+      const right = (await pictures.nth(2).boundingBox())!;
+      if (width <= 680) {
+        expect(lead.y + lead.height).toBeLessThan(left.y);
+        expect(left.y + left.height).toBeLessThan(right.y);
+        expect(lead.width / lead.height).toBeCloseTo(1.26, 1);
       } else {
-        await expect(quickSearch).toBeHidden();
-      }
-      if (width <= 430) {
-        const box = await page
-          .locator(".registry-hero__buttons .registry-button-primary")
-          .boundingBox();
-        expect(box?.width).toBeGreaterThanOrEqual(width - 44);
-        await expect(page.locator(".registry-hero__copy--desktop")).toHaveCSS(
-          "font-size",
-          "16px",
-        );
+        expect(left.x + left.width).toBeLessThan(lead.x);
+        expect(lead.x + lead.width).toBeLessThan(right.x);
+        expect(lead.width / left.width).toBeCloseTo(2, 1);
       }
       if (width === 390 || width === 1440) {
         for (const [name, selector] of [
@@ -237,7 +320,16 @@ test("PDF failure offers recovery without trapping the visitor", async ({
 });
 
 test("gallery image failure can retry the real image", async ({ page }) => {
+  const galleryRequests: string[] = [];
+  page.on("request", (request) => {
+    const source = new URL(request.url()).searchParams.get("url");
+    if (source?.includes("/institution/gallery-")) galleryRequests.push(source);
+  });
   await page.goto("/");
+  const stage = page.locator(".heritage-gallery__stage");
+  await expect(stage.locator("img")).toHaveAttribute("loading", "lazy");
+  expect(galleryRequests).toHaveLength(0);
+  await stage.scrollIntoViewIfNeeded();
   await expect
     .poll(() =>
       page
@@ -249,6 +341,7 @@ test("gallery image failure can retry the real image", async ({ page }) => {
         ),
     )
     .toBe(true);
+  expect(galleryRequests.length).toBeGreaterThan(0);
   await page.route("**/_next/image**", (route) => {
     const source = new URL(route.request().url()).searchParams.get("url") ?? "";
     return source.includes("gallery-")
@@ -288,9 +381,46 @@ test("mobile hero search opens the catalog with the entered query", async ({
     exact: true,
   });
   await search.getByRole("searchbox").fill("di sản");
-  await search.getByRole("button", { name: "Tìm", exact: true }).click();
+  await search.getByRole("button", { name: "Tìm kiếm", exact: true }).click();
   await expect(page).toHaveURL(
     (url) =>
       url.pathname === "/works" && url.searchParams.get("query") === "di sản",
   );
+});
+
+test("home topic opens the real catalog by keyboard and supports Back", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const topic = page
+    .locator("#gioi-thieu")
+    .getByRole("link", { name: "Áo dài Việt Nam" });
+  await topic.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === "/works" && url.searchParams.get("query") === "áo dài",
+  );
+  await page.goBack();
+  await expect(page.locator("#home-quick-search")).toBeVisible();
+});
+
+test("the wordmark fits before Newsreader loads on mobile", async ({
+  page,
+}) => {
+  await page.route("**/assets/fonts/**", (route) => route.abort());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const title = page.locator("#home-title");
+  await expect(title).toBeVisible();
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const metrics = await title.evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      lineHeight: parseFloat(getComputedStyle(el).lineHeight),
+      clipped: el.scrollWidth > el.clientWidth,
+    }));
+    expect(metrics.height).toBeLessThanOrEqual(metrics.lineHeight + 1);
+    expect(metrics.clipped).toBe(false);
+  }
 });

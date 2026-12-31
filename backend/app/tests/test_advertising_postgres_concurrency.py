@@ -8,11 +8,8 @@ from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app import main as _main  # noqa: F401  Register related models.
 from app.db.base import Base
-
-# Import related models so Base metadata includes all referenced tables.
-from app.modules import memberships as membership_models  # noqa: F401
-from app.modules import organizations as organization_models  # noqa: F401
 from app.modules.advertising.errors import AdvertisingConflictError
 from app.modules.advertising.inventory import AdvertisingInventoryService
 from app.modules.advertising.models import (
@@ -24,7 +21,6 @@ from app.modules.advertising.models import (
 from app.modules.auth.models import User, UserStatus
 from app.modules.auth.session_service import AuthPrincipal
 from app.modules.dossiers.models import Category, Dossier, DossierStatus
-from app.modules.wallet import models as wallet_models  # noqa: F401
 
 TEST_DATABASE_URL = os.getenv("ADVERTISING_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(
@@ -47,11 +43,14 @@ def test_postgres_serializes_simultaneous_final_slot_reservations() -> None:
 
         engine = create_async_engine(
             TEST_DATABASE_URL,
-            connect_args={"server_settings": {"search_path": schema}},
+            # Resolve shared types without letting create_all reuse public tables.
+            connect_args={"server_settings": {"search_path": f"{schema},public"}},
+            execution_options={"schema_translate_map": {None: schema}},
         )
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         try:
             async with engine.begin() as connection:
+                await connection.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
                 await connection.run_sync(Base.metadata.create_all)
 
             owner_ids = [uuid4(), uuid4()]
@@ -64,21 +63,21 @@ def test_postgres_serializes_simultaneous_final_slot_reservations() -> None:
                 delivery_mode="EQUAL_ROTATION",
                 capacity=1,
             )
-            package = AdvertisingPackage(
-                code=f"AD-{uuid4().hex[:10]}",
-                name="Concurrent package",
-                placement_id=placement.id,
-                duration_hours=24,
-                base_price_vnd=1_000,
-                price_version=1,
-                active=True,
-            )
             admin_id = uuid4()
             async with sessions() as session, session.begin():
+                session.add_all([category, placement])
+                await session.flush()
+                package = AdvertisingPackage(
+                    code=f"AD-{uuid4().hex[:10]}",
+                    name="Concurrent package",
+                    placement_id=placement.id,
+                    duration_hours=24,
+                    base_price_vnd=1_000,
+                    price_version=1,
+                    active=True,
+                )
                 session.add_all(
                     [
-                        category,
-                        placement,
                         package,
                         AdvertisingDiscountPolicy(
                             tier="MEMBER",
@@ -95,24 +94,26 @@ def test_postgres_serializes_simultaneous_final_slot_reservations() -> None:
                         ),
                     ]
                 )
+                session.add_all(
+                    User(
+                        id=owner_id,
+                        email=f"owner-{uuid4().hex[:8]}@example.test",
+                        password_hash="test-only",
+                        status=UserStatus.ACTIVE,
+                    )
+                    for owner_id in owner_ids
+                )
+                await session.flush()
                 for index, owner_id in enumerate(owner_ids):
-                    session.add_all(
-                        [
-                            User(
-                                id=owner_id,
-                                email=f"owner-{uuid4().hex[:8]}@example.test",
-                                password_hash="test-only",
-                                status=UserStatus.ACTIVE,
-                            ),
-                            Dossier(
-                                id=dossier_ids[index],
-                                code=f"DOS-{uuid4().hex[:10]}",
-                                owner_user_id=owner_id,
-                                category_id=category.id,
-                                title="Approved test dossier",
-                                _status=DossierStatus.APPROVED,
-                            ),
-                        ]
+                    session.add(
+                        Dossier(
+                            id=dossier_ids[index],
+                            code=f"DOS-{uuid4().hex[:10]}",
+                            owner_user_id=owner_id,
+                            category_id=category.id,
+                            title="Approved test dossier",
+                            _status=DossierStatus.APPROVED,
+                        )
                     )
 
             principals = [
@@ -131,21 +132,22 @@ def test_postgres_serializes_simultaneous_final_slot_reservations() -> None:
                 roles=("SUPER_ADMIN",),
             )
             campaign_ids = []
-            for index, principal in enumerate(principals):
-                inventory = AdvertisingInventoryService(sessions)
-                campaign = await inventory.create_campaign(
-                    principal,
-                    dossier_id=dossier_ids[index],
-                    package_code=package.code,
-                    title=f"Campaign {index}",
-                    description="Concurrency test",
-                    image_url=None,
-                    destination_url="/",
-                )
-                campaign_id = campaign.id
-                await inventory.submit_campaign(principal, campaign_id)
-                await inventory.review_campaign(admin, campaign_id, approve=True)
-                campaign_ids.append(campaign_id)
+            async with sessions() as session:
+                inventory = AdvertisingInventoryService(session)
+                for index, principal in enumerate(principals):
+                    campaign = await inventory.create_campaign(
+                        principal,
+                        dossier_id=dossier_ids[index],
+                        package_code=package.code,
+                        title=f"Campaign {index}",
+                        description="Concurrency test",
+                        image_url=None,
+                        destination_url="/",
+                    )
+                    campaign_id = campaign.id
+                    await inventory.submit_campaign(principal, campaign_id)
+                    await inventory.review_campaign(admin, campaign_id, approve=True)
+                    campaign_ids.append(campaign_id)
 
             starts_at = datetime.now(UTC) + timedelta(days=2)
 

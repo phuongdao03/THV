@@ -16,7 +16,7 @@ const securityHeaders = [
       } https://apis.google.com`,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: https:",
-      "media-src 'self' https://api.cloudinary.com https://res.cloudinary.com",
+      "media-src 'self' https://api.cloudinary.com https://res.cloudinary.com blob:",
       `connect-src 'self' https:${
         process.env.NODE_ENV === "production"
           ? ""
@@ -97,7 +97,19 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: dirname(fileURLToPath(import.meta.url)),
   },
-  webpack(config) {
+  webpack(config, { dev, isServer }) {
+    // Keep shared Query code together without pulling lazy routes into startup.
+    const groups = config.optimization?.splitChunks?.cacheGroups;
+    if (!dev && !isServer && groups) {
+      groups.tanstackQuery = {
+        test: /[\\/]node_modules[\\/]@tanstack[\\/](?:query-core|react-query)[\\/]/,
+        name: "tanstack-query",
+        chunks: "initial",
+        priority: 20,
+        enforce: true,
+      };
+    }
+
     // MetaMask SDK supports React Native too, but this application only ships
     // a browser bundle. Exclude its optional native storage adapter.
     config.resolve.alias["@react-native-async-storage/async-storage"] = false;

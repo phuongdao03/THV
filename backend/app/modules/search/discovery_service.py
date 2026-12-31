@@ -132,25 +132,28 @@ class SearchDiscoveryService:
             )
         digest = hashlib.sha256(f"{slug.casefold()}:{limit}".encode()).hexdigest()
         key = f"related:{digest}"
-        if self._cache:
-            cached = await self._cache.get(key)
-            if cached is not None:
-                return tuple(
-                    RelatedWork(
-                        id=UUID(item["id"]),
-                        slug=item["slug"],
-                        title=item["title"],
-                        short_description=item["short_description"],
-                        category_name=item["category_name"],
-                        category_slug=item["category_slug"],
-                        published_at=datetime.fromisoformat(item["published_at"]),
-                    )
-                    for item in json.loads(cached)
+        if self._cache is None:
+            return await self._repository.related(
+                slug=slug, limit=limit, now=datetime.now(UTC)
+            )
+        cached = await self._cache.get(key)
+        if cached is not None:
+            rows = tuple(
+                RelatedWork(
+                    id=UUID(item["id"]),
+                    slug=item["slug"],
+                    title=item["title"],
+                    short_description=item["short_description"],
+                    category_name=item["category_name"],
+                    category_slug=item["category_slug"],
+                    published_at=datetime.fromisoformat(item["published_at"]),
                 )
-        rows = await self._repository.related(
-            slug=slug, limit=limit, now=datetime.now(UTC)
-        )
-        if self._cache:
+                for item in json.loads(cached)
+            )
+        else:
+            rows = await self._repository.related(
+                slug=slug, limit=limit, now=datetime.now(UTC)
+            )
             await self._cache.set(
                 key,
                 json.dumps(
@@ -169,6 +172,8 @@ class SearchDiscoveryService:
                     ensure_ascii=False,
                 ),
             )
+        if rows:
+            return await self._repository.visible_related(slug, rows)
         return rows
 
     async def analytics(

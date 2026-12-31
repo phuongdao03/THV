@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FilePlus2, FolderKanban, LoaderCircle } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import {
   ApplicantTasks,
@@ -77,26 +77,26 @@ export function DashboardOverview() {
         {!dossiers.isPending &&
         !dossiers.isError &&
         visibleDossiers.length > 0 ? (
-          <Link
+          <IntentLink
             className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-bold text-white"
             href="/dossiers/new"
           >
             <FilePlus2 aria-hidden="true" className="size-4" />
             Tạo hồ sơ mới
-          </Link>
+          </IntentLink>
         ) : null}
       </header>
 
       <ApplicantTasks enabled={Boolean(dossiers.data?.meta.total)} />
       {user?.id ? <ApplicantAccountSummary userId={user.id} /> : null}
       {canCreateFirstDossier ? (
-        <Link
+        <IntentLink
           className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-bold text-white"
           href="/dossiers/new"
         >
           <FilePlus2 aria-hidden="true" className="size-4" />
           Tạo hồ sơ mới
-        </Link>
+        </IntentLink>
       ) : dossiers.isError ? (
         <div
           role="alert"
@@ -187,12 +187,12 @@ export function DashboardOverview() {
                     </p>
                   ) : null}
                 </div>
-                <Link
+                <IntentLink
                   className="text-sm font-bold text-primary-700 hover:text-primary-800"
                   href="/dossiers"
                 >
                   Xem tất cả
-                </Link>
+                </IntentLink>
               </header>
               <div>
                 {dossiers.isPending ? (
@@ -232,7 +232,7 @@ export function DashboardOverview() {
                 ) : dossiers.data?.data.length ? (
                   <div className="divide-y divide-neutral-100">
                     {dossiers.data.data.slice(0, 3).map((dossier) => (
-                      <Link
+                      <IntentLink
                         className="flex min-h-20 flex-col items-start justify-center gap-2.5 px-4 py-4 hover:bg-neutral-50 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6"
                         href={`/dossiers/${dossier.id}`}
                         key={dossier.id}
@@ -255,7 +255,7 @@ export function DashboardOverview() {
                           className="shrink-0 whitespace-nowrap"
                           status={dossier.status}
                         />
-                      </Link>
+                      </IntentLink>
                     ))}
                   </div>
                 ) : (
@@ -286,14 +286,14 @@ export function DashboardOverview() {
                   { href: "/membership", label: "Hội viên và quyền lợi" },
                   { href: "/community", label: "Khám phá cộng đồng" },
                 ].map((item) => (
-                  <Link
+                  <IntentLink
                     className="flex min-h-12 items-center justify-between gap-3 py-3 text-sm font-semibold"
                     href={item.href}
                     key={item.href}
                   >
                     {item.label}
                     <span aria-hidden="true">→</span>
-                  </Link>
+                  </IntentLink>
                 ))}
               </div>
             </nav>

@@ -15,11 +15,13 @@ const DEBOUNCE_MS = 250;
 
 export function SearchAutocomplete({
   defaultValue = "",
+  placeholder = "Tìm đề cử, danh mục hoặc chủ đề",
   name = "query",
   autoFocus = false,
   showClear = false,
 }: {
   defaultValue?: string;
+  placeholder?: string;
   name?: string;
   autoFocus?: boolean;
   showClear?: boolean;
@@ -28,6 +30,7 @@ export function SearchAutocomplete({
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const [query, setQuery] = useState(defaultValue);
+  const [composing, setComposing] = useState(false);
   const [suggestions, setSuggestions] = useState<
     SearchAutocompleteSuggestion[]
   >([]);
@@ -38,7 +41,7 @@ export function SearchAutocomplete({
 
   useEffect(() => {
     const normalized = query.trim();
-    if (normalized.length < 2) {
+    if (composing || normalized.length < 2) {
       return;
     }
     const controller = new AbortController();
@@ -50,10 +53,14 @@ export function SearchAutocomplete({
           normalized,
           controller.signal,
         );
+        if (controller.signal.aborted) return;
         setSuggestions(result);
         setActiveIndex(-1);
       } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError")
+        if (
+          controller.signal.aborted ||
+          (error instanceof DOMException && error.name === "AbortError")
+        )
           return;
         setSuggestions([]);
         setFailed(true);
@@ -65,7 +72,17 @@ export function SearchAutocomplete({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [query]);
+  }, [query, composing]);
+
+  function editQuery(value: string, inComposition: boolean) {
+    const ready = !inComposition && value.trim().length >= 2;
+    setQuery(value);
+    setSuggestions([]);
+    setActiveIndex(-1);
+    setOpen(ready);
+    setLoading(ready);
+    setFailed(false);
+  }
 
   function selectSuggestion(item: SearchAutocompleteSuggestion) {
     setOpen(false);
@@ -74,6 +91,7 @@ export function SearchAutocomplete({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (composing || event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       setOpen(false);
       setActiveIndex(-1);
@@ -127,21 +145,18 @@ export function SearchAutocomplete({
         id={`${listId}-input`}
         maxLength={200}
         name={name}
-        onChange={(event) => {
-          const value = event.target.value;
-          setQuery(value);
-          if (value.trim().length < 2) {
-            setSuggestions([]);
-            setOpen(false);
-            setLoading(false);
-            setFailed(false);
-          } else {
-            setOpen(true);
-          }
+        onCompositionStart={(event) => {
+          setComposing(true);
+          editQuery(event.currentTarget.value, true);
         }}
+        onCompositionEnd={(event) => {
+          setComposing(false);
+          editQuery(event.currentTarget.value, false);
+        }}
+        onChange={(event) => editQuery(event.currentTarget.value, composing)}
         onFocus={() => suggestions.length && setOpen(true)}
         onKeyDown={handleKeyDown}
-        placeholder="Tìm đề cử, danh mục hoặc chủ đề"
+        placeholder={placeholder}
         role="combobox"
         type="search"
         value={query}
@@ -152,11 +167,8 @@ export function SearchAutocomplete({
           className="navigation-search-clear"
           type="button"
           onClick={() => {
-            setQuery("");
-            setSuggestions([]);
-            setOpen(false);
-            setLoading(false);
-            setFailed(false);
+            setComposing(false);
+            editQuery("", false);
             inputRef.current?.focus();
           }}
         >

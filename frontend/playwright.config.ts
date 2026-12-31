@@ -14,6 +14,7 @@ const applicationDistDir =
 const applicationUrl = `http://127.0.0.1:${applicationPort}`;
 const previewTestName = /preview public home keeps submission closed/i;
 const snapshotPlatform = process.env.E2E_SNAPSHOT_PLATFORM;
+const reportDirectory = process.env.E2E_REPORT_DIRECTORY;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -24,7 +25,14 @@ export default defineConfig({
   // CI runners can transiently reset a navigation while Next compiles or
   // recovers memory. Retry once there, while keeping local runs fail-fast.
   retries: process.env.CI ? 1 : 0,
-  reporter: "line",
+  reporter: reportDirectory
+    ? [
+        ["line"],
+        ["html", { outputFolder: `${reportDirectory}/html`, open: "never" }],
+        ["junit", { outputFile: `${reportDirectory}/junit.xml` }],
+        ["json", { outputFile: `${reportDirectory}/results.json` }],
+      ]
+    : "line",
   // Lets maintainers regenerate a CI-platform baseline from another host.
   // CI itself keeps Playwright's native platform suffix by leaving this unset.
   snapshotPathTemplate: snapshotPlatform
@@ -51,7 +59,7 @@ export default defineConfig({
         {
           command: "node e2e/mock-auth-server.mjs",
           port: mockApiPort,
-          reuseExistingServer: !process.env.CI,
+          reuseExistingServer: !process.env.CI && !strictApplicationServer,
         },
         {
           command: `node node_modules/next/dist/bin/next dev --webpack --hostname 127.0.0.1 --port ${applicationPort}`,
@@ -78,7 +86,8 @@ export default defineConfig({
     : ["desktop-chrome", "mobile-chrome"]
   ).map((name) => ({
     name,
-    outputDir: `test-results/${previewRun ? "preview" : "full"}/${name}`,
+    // Writing traces inside the app invalidates Webpack during navigation.
+    outputDir: `../tests/test-results/frontend/${previewRun ? "preview" : "full"}/${name}`,
     use:
       name === "desktop-chrome"
         ? { ...devices["Desktop Chrome"], channel: "chrome" }

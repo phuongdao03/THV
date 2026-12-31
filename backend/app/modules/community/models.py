@@ -216,11 +216,21 @@ class CommunityPost(UtcTimestampMixin, Base):
             "status",
             "published_at",
         ),
+        Index(
+            "uq_community_posts_author_creation_key",
+            "author_user_id",
+            "creation_key",
+            unique=True,
+            postgresql_where=text("creation_key IS NOT NULL"),
+            sqlite_where=text("creation_key IS NOT NULL"),
+        ),
         Index("ix_community_posts_author_updated", "author_user_id", "updated_at"),
         Index("ix_community_posts_related_work_id", "related_work_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    creation_key: Mapped[UUID | None] = mapped_column(Uuid)
+    creation_fingerprint: Mapped[str | None] = mapped_column(String(64))
     author_user_id: Mapped[UUID] = mapped_column(
         Uuid,
         ForeignKey("users.id", ondelete="RESTRICT"),
@@ -625,7 +635,7 @@ class CommunityModerationEvent(Base):
 class CommunityLike(UtcTimestampMixin, Base):
     __tablename__ = "community_likes"
     __table_args__ = (
-        UniqueConstraint("post_id", "user_id", name="post_user"),
+        UniqueConstraint("post_id", "user_id", name="uq_community_likes_post_user"),
         Index("ix_community_likes_post", "post_id"),
     )
 
@@ -645,7 +655,7 @@ class CommunityLike(UtcTimestampMixin, Base):
 class CommunityBookmark(UtcTimestampMixin, Base):
     __tablename__ = "community_bookmarks"
     __table_args__ = (
-        UniqueConstraint("post_id", "user_id", name="post_user"),
+        UniqueConstraint("post_id", "user_id", name="uq_community_bookmarks_post_user"),
         Index("ix_community_bookmarks_user_created", "user_id", "created_at"),
     )
 

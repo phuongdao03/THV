@@ -17,7 +17,14 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import {
   CommunityRoleBadge,
@@ -98,19 +105,80 @@ function mergeLatestPage(
   };
 }
 
-export function CommunityChat({
-  initialRoom,
-  dedicated = false,
-}: {
+// Measure in list coordinates so scrolling during a request doesn't count as inserted content.
+function messageOffset(list: HTMLElement, message: HTMLElement) {
+  return (
+    message.getBoundingClientRect().top -
+    list.getBoundingClientRect().top +
+    list.scrollTop
+  );
+}
+
+type CommunityChatProps = {
   initialRoom?: CommunityChatRoom;
   dedicated?: boolean;
-}) {
+};
+
+function focusKeyboardMenu(event: React.MouseEvent<HTMLButtonElement>) {
+  if (event.detail !== 0) return null;
+  const menu = event.currentTarget.closest("details")?.querySelector("summary");
+  menu?.focus({ preventScroll: true });
+  return menu;
+}
+
+export function CommunityChat(props: CommunityChatProps) {
+  const userId = useAuthUser()?.id;
+  return <ChatSession key={userId} {...props} userId={userId} />;
+}
+
+function ChatSession({
+  initialRoom,
+  dedicated = false,
+  userId,
+}: CommunityChatProps & { userId: string | undefined }) {
   const [room, setRoom] = useState<CommunityChatRoom>(initialRoom ?? "MEMBER");
   const [conversationOpen, setConversationOpen] = useState(
     Boolean(initialRoom),
   );
   const [smallScreen, setSmallScreen] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
+  const copySequence = useRef(0);
+  const timeline = useRef<HTMLDivElement>(null);
+  const historyButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    // React detaches the button before removing it. Respect focus moved during the request.
+    return () => {
+      if (document.activeElement === button) {
+        timeline.current?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+  const atLatest = useRef(true);
+  const pinnedTop = useRef<number | null>(null);
+  const pinLatest = useCallback((list: HTMLDivElement) => {
+    list.scrollTop = list.scrollHeight;
+    pinnedTop.current = list.scrollTop;
+  }, []);
+  const bindTimeline = useCallback(
+    (list: HTMLDivElement | null) => {
+      if (!list) return;
+      timeline.current = list;
+      // Keep observing through tablet/phone transitions and inset-only resizes.
+      const observer =
+        dedicated && typeof ResizeObserver !== "undefined"
+          ? new ResizeObserver(() => {
+              if (atLatest.current && list.clientHeight) pinLatest(list);
+            })
+          : null;
+      observer?.observe(list);
+      return () => {
+        observer?.disconnect();
+        pinnedTop.current = null;
+        timeline.current = null;
+      };
+    },
+    [dedicated, pinLatest],
+  );
   const shell = useRef<HTMLElement>(null);
   const roomList = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -120,7 +188,9 @@ export function CommunityChat({
   const conversationActive = !dedicated || !smallScreen || conversationOpen;
   useEffect(() => {
     if (!dedicated) return;
-    const media = window.matchMedia("(max-width: 767px)");
+    const media = window.matchMedia(
+      "(max-width: 767px), (max-width: 1023px) and (max-height: 500px)",
+    );
     const update = () => setSmallScreen(media.matches);
     update();
     media.addEventListener("change", update);
@@ -162,31 +232,54 @@ export function CommunityChat({
     Partial<Record<CommunityChatRoom, string>>
   >({});
   const body = drafts[room] ?? "";
-  const lastAttempt = useRef<
-    Partial<Record<CommunityChatRoom, ChatSendAttempt>>
+  const [failedSends, setFailedSends] = useState<
+    Partial<
+      Record<CommunityChatRoom, { attempt: ChatSendAttempt; message: string }>
+    >
   >({});
+  const failed = failedSends[room];
+  const retry = failed?.attempt.body === body.trim() ? failed : undefined;
   const sending = useRef(false);
-  const timeline = useRef<HTMLDivElement>(null);
-  const atLatest = useRef(true);
+  const keyboardSend = useRef(false);
+  const sendButton = useRef<HTMLButtonElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const lastTail = useRef<CommunityChatMessage | undefined>(undefined);
   const [unreadCount, setUnreadCount] = useState(0);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
+  const editInput = useRef<HTMLTextAreaElement>(null);
+  const editMenu = useRef<HTMLElement>(null);
+  const editSave = useRef<HTMLButtonElement>(null);
+  const editWarning = useRef<HTMLParagraphElement>(null);
+
+  function closeEditor(id: string) {
+    const input = editInput.current;
+    // A late response must not close a different editor or interrupt typing.
+    if (input?.id !== "edit-chat-" + id) return;
+    if (
+      document.activeElement === document.body ||
+      input.form?.contains(document.activeElement)
+    ) {
+      editMenu.current?.focus();
+    }
+    setEditingMessageId(null);
+    setEditBody("");
+  }
+
   const [removedMessageIds, setRemovedMessageIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const user = useAuthUser();
   const client = useQueryClient();
   const historyKey = useMemo(
-    () => ["membership-chat-history", user?.id, room],
-    [room, user?.id],
+    () => ["membership-chat-history", userId, room],
+    [room, userId],
   );
   const latestKey = [...historyKey, "latest"];
   const roomAccess = useQueries({
     queries: chatRooms.map(({ key }) => ({
-      queryKey: ["membership-chat-access", user?.id, key],
+      queryKey: ["membership-chat-access", userId, key],
       queryFn: () => membershipApi.chatAccess(key),
-      enabled: Boolean(user?.id),
+      enabled: Boolean(userId),
       staleTime: 30_000,
       refetchInterval: room === key ? 30_000 : false,
       retry: false,
@@ -226,6 +319,18 @@ export function CommunityChat({
   const send = useMutation({
     mutationFn: (attempt: ChatSendAttempt) =>
       membershipApi.send(room, attempt.body, attempt.clientMessageId),
+    onError: (error, attempt) => {
+      const message =
+        error instanceof ApiError
+          ? error.status === 429
+            ? "Bạn gửi tin quá nhanh. Vui lòng chờ một chút rồi thử lại."
+            : error.message
+          : "Chưa gửi được tin nhắn.";
+      setFailedSends((current) => ({
+        ...current,
+        [room]: { attempt, message },
+      }));
+    },
     onSuccess: (message) => {
       const page: CommunityChatPage = {
         items: [message],
@@ -241,7 +346,7 @@ export function CommunityChat({
         nextCursor: current?.nextCursor ?? null,
       }));
       setDrafts((current) => ({ ...current, [room]: "" }));
-      delete lastAttempt.current[room];
+      setFailedSends((current) => ({ ...current, [room]: undefined }));
     },
     onSettled: () => {
       sending.current = false;
@@ -274,10 +379,10 @@ export function CommunityChat({
             }
           : current,
       );
-      setEditingMessageId(null);
-      setEditBody("");
+      closeEditor(updated.id);
     },
   });
+  const removalWarning = useRef<HTMLParagraphElement>(null);
   const remove = useMutation({
     mutationFn: membershipApi.removeMessage,
     onSuccess: (_result, id) => {
@@ -303,6 +408,49 @@ export function CommunityChat({
       );
     },
   });
+  async function copyMessage(
+    body: string,
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) {
+    focusKeyboardMenu(event);
+    const sequence = ++copySequence.current;
+    setCopyStatus("");
+    let status: string;
+    try {
+      await navigator.clipboard.writeText(body);
+      status = "Đã sao chép tin nhắn.";
+    } catch {
+      status = "Không thể sao chép tin nhắn.";
+    }
+    // Another copy or a room change makes this feedback obsolete.
+    if (sequence === copySequence.current) setCopyStatus(status);
+  }
+  function removeMessage(
+    id: string,
+    event: React.MouseEvent<HTMLButtonElement>,
+  ) {
+    const menu = focusKeyboardMenu(event);
+    remove.mutate(id, {
+      onSuccess: () => {
+        if (menu && document.activeElement === menu) {
+          timeline.current?.focus({ preventScroll: true });
+        }
+      },
+    });
+  }
+  useLayoutEffect(() => {
+    const warning = removalWarning.current;
+    if (!remove.isError || !warning) return;
+    const menu = warning.closest("article")?.querySelector("summary");
+    if (
+      !menu ||
+      (document.activeElement !== document.body &&
+        document.activeElement !== menu)
+    )
+      return;
+    menu.focus({ preventScroll: true });
+    warning.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+  }, [remove.isError, remove.submittedAt]);
   const renderedMessages = useMemo(() => {
     const messagesById = new Map<string, CommunityChatMessage>();
     for (const page of [...(history.data?.pages ?? [])].reverse()) {
@@ -315,6 +463,24 @@ export function CommunityChat({
     return [...messagesById.values()].sort(compareMessages);
   }, [history.data?.pages, removedMessageIds]);
   const isSending = send.isPending;
+  useLayoutEffect(() => {
+    if (!keyboardSend.current || send.status === "pending") return;
+    keyboardSend.current = false;
+    // Disabling the submit button can leave focus on the document during a send.
+    const focused = document.activeElement;
+    if (focused !== document.body && focused !== sendButton.current) return;
+    if (send.status === "error") sendButton.current?.focus();
+    if (send.status === "success") composerInput.current?.focus();
+  }, [send.status]);
+  // Only a transient failure loading older messages can keep the loaded pages.
+  const canRetryOlder =
+    history.isFetchNextPageError &&
+    (history.error instanceof TypeError ||
+      (history.error instanceof ApiError &&
+        (history.error.status === 408 ||
+          history.error.status === 429 ||
+          history.error.status >= 500)));
+  const historyUnavailable = history.isError && !canRetryOlder;
   const RoomListHeading = dedicated ? "h1" : "h2";
   useLayoutEffect(() => {
     const element = timeline.current;
@@ -326,9 +492,7 @@ export function CommunityChat({
       ).find((node) => node.dataset.messageId === anchor.firstId);
       if (previousFirst) {
         element.scrollTop +=
-          previousFirst.getBoundingClientRect().top -
-          element.getBoundingClientRect().top -
-          anchor.offset;
+          messageOffset(element, previousFirst) - anchor.offset;
       }
       historyAnchor.current = null;
       atLatest.current = false;
@@ -338,8 +502,9 @@ export function CommunityChat({
     if (tail && (!previousTail || compareMessages(tail, previousTail) > 0)) {
       lastTail.current = tail;
     }
+    // Feedback below the list changes its height without resizing the shell.
     if (atLatest.current) {
-      element.scrollTop = element.scrollHeight;
+      pinLatest(element);
     } else if (
       previousTail &&
       tail &&
@@ -350,7 +515,39 @@ export function CommunityChat({
       ).length;
       setUnreadCount((current) => current + incoming);
     }
-  }, [renderedMessages, isSending, room]);
+  }, [
+    renderedMessages,
+    isSending,
+    room,
+    copyStatus,
+    retry?.message,
+    pinLatest,
+  ]);
+  useLayoutEffect(() => {
+    const input = editInput.current;
+    if (!input) return;
+    const list = timeline.current;
+    if (list && atLatest.current && editingMessageId === lastTail.current?.id) {
+      pinLatest(list);
+    }
+    input.focus();
+  }, [editingMessageId, pinLatest]);
+  useLayoutEffect(() => {
+    if (!edit.isError || edit.variables?.id !== editingMessageId) return;
+    const button = editSave.current;
+    const focused = document.activeElement;
+    // A disabled submit button can lose focus while the request is pending.
+    if (
+      !button ||
+      (focused !== document.body && !button.form?.contains(focused))
+    )
+      return;
+    button.focus({ preventScroll: true });
+    editWarning.current?.scrollIntoView?.({
+      block: "nearest",
+      behavior: "instant",
+    });
+  }, [edit.isError, edit.variables, editingMessageId]);
   return (
     <section
       id="community-chat"
@@ -359,7 +556,7 @@ export function CommunityChat({
       className="member-chat"
       data-dedicated={dedicated || undefined}
       data-conversation-open={
-        (conversationOpen && Boolean(user?.id)) || undefined
+        (conversationOpen && Boolean(userId)) || undefined
       }
     >
       <div className="member-chat__layout">
@@ -384,7 +581,7 @@ export function CommunityChat({
               ? "Có thể tham gia"
               : isLocked
                 ? "Đang khóa"
-                : user?.id
+                : userId
                   ? "Chưa xác định quyền"
                   : "";
             return (
@@ -408,10 +605,11 @@ export function CommunityChat({
                     send.reset();
                     edit.reset();
                     remove.reset();
+                    copySequence.current++;
                     setCopyStatus("");
                   }
                   setConversationOpen(true);
-                  if (dedicated && smallScreen && user?.id)
+                  if (dedicated && smallScreen && userId)
                     requestAnimationFrame(() => heading.current?.focus());
                 }}
                 className="member-chat__room"
@@ -439,7 +637,7 @@ export function CommunityChat({
               </button>
             );
           })}
-          {!user?.id ? (
+          {!userId ? (
             <Link
               className="member-chat-link"
               href={`/login?next=${encodeURIComponent("/community/chat")}`}
@@ -486,7 +684,7 @@ export function CommunityChat({
               </p>
             </div>
           </header>
-          {!user?.id ? (
+          {!userId ? (
             <div
               role="status"
               className="flex min-h-36 flex-col items-center justify-center text-center"
@@ -549,10 +747,19 @@ export function CommunityChat({
               <div
                 aria-label="Tin nhắn trong phòng"
                 aria-live="polite"
+                role="region"
+                tabIndex={-1}
                 className="member-chat__messages"
-                ref={timeline}
+                ref={bindTimeline}
                 onScroll={(event) => {
                   const element = event.currentTarget;
+                  // A resize can change the gap before our own scroll event arrives.
+                  if (
+                    atLatest.current &&
+                    element.scrollTop === pinnedTop.current
+                  )
+                    return;
+                  pinnedTop.current = null;
                   atLatest.current =
                     element.scrollHeight -
                       element.clientHeight -
@@ -561,12 +768,14 @@ export function CommunityChat({
                   if (atLatest.current) setUnreadCount(0);
                 }}
               >
-                {history.hasNextPage ? (
+                {history.hasNextPage && !historyUnavailable ? (
                   <div className="flex justify-center">
                     <button
-                      className="min-h-10 rounded-full border border-[var(--theme-border)] px-4 text-sm font-semibold text-[var(--theme-accent)] hover:bg-[var(--theme-elevated)] disabled:opacity-60"
-                      disabled={history.isFetchingNextPage}
+                      className="min-h-10 rounded-full border border-[var(--theme-border)] px-4 text-sm font-semibold text-[var(--theme-accent)] hover:bg-[var(--theme-elevated)] aria-disabled:opacity-60"
+                      aria-disabled={history.isFetchingNextPage}
+                      ref={historyButtonRef}
                       onClick={() => {
+                        if (history.isFetchingNextPage) return;
                         const viewport = timeline.current;
                         const first =
                           viewport?.querySelector<HTMLElement>(
@@ -575,9 +784,7 @@ export function CommunityChat({
                         if (viewport && first?.dataset.messageId) {
                           historyAnchor.current = {
                             firstId: first.dataset.messageId,
-                            offset:
-                              first.getBoundingClientRect().top -
-                              viewport.getBoundingClientRect().top,
+                            offset: messageOffset(viewport, first),
                           };
                         }
                         void history.fetchNextPage().then((result) => {
@@ -589,7 +796,9 @@ export function CommunityChat({
                     >
                       {history.isFetchingNextPage
                         ? "Đang tải tin cũ hơn…"
-                        : "Tải tin cũ hơn"}
+                        : canRetryOlder
+                          ? "Thử tải lại tin cũ"
+                          : "Tải tin cũ hơn"}
                     </button>
                   </div>
                 ) : null}
@@ -600,7 +809,7 @@ export function CommunityChat({
                   >
                     Đang tải cuộc trò chuyện…
                   </p>
-                ) : history.isError ? (
+                ) : historyUnavailable ? (
                   <p role="alert" className="py-8 text-center text-sm">
                     Chưa thể tải cuộc trò chuyện.{" "}
                     <button
@@ -692,6 +901,11 @@ export function CommunityChat({
                             </time>
                             <details className="member-chat__actions">
                               <summary
+                                ref={
+                                  editingMessageId === message.id
+                                    ? editMenu
+                                    : null
+                                }
                                 aria-label={`Thao tác tin nhắn của ${message.displayName}`}
                               >
                                 <Ellipsis aria-hidden="true" size={19} />
@@ -706,18 +920,9 @@ export function CommunityChat({
                               >
                                 <button
                                   type="button"
-                                  onClick={async () => {
-                                    try {
-                                      await navigator.clipboard.writeText(
-                                        message.body,
-                                      );
-                                      setCopyStatus("Đã sao chép tin nhắn.");
-                                    } catch {
-                                      setCopyStatus(
-                                        "Không thể sao chép tin nhắn.",
-                                      );
-                                    }
-                                  }}
+                                  onClick={(event) =>
+                                    void copyMessage(message.body, event)
+                                  }
                                 >
                                   Sao chép
                                 </button>
@@ -740,7 +945,9 @@ export function CommunityChat({
                                     type="button"
                                     disabled={remove.isPending}
                                     aria-label={`Gỡ tin nhắn của ${message.displayName}`}
-                                    onClick={() => remove.mutate(message.id)}
+                                    onClick={(event) =>
+                                      removeMessage(message.id, event)
+                                    }
                                   >
                                     Gỡ
                                   </button>
@@ -768,6 +975,7 @@ export function CommunityChat({
                                 Sửa nội dung tin nhắn
                               </label>
                               <textarea
+                                ref={editInput}
                                 id={"edit-chat-" + message.id}
                                 className="min-h-20 w-full resize-y rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] px-3 py-2.5 text-sm leading-6 text-[var(--theme-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-accent)]"
                                 maxLength={2000}
@@ -785,8 +993,7 @@ export function CommunityChat({
                                   <button
                                     className="inline-flex min-h-9 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-[var(--theme-muted)] hover:bg-[var(--theme-elevated)]"
                                     onClick={() => {
-                                      setEditingMessageId(null);
-                                      setEditBody("");
+                                      closeEditor(message.id);
                                       edit.reset();
                                     }}
                                     type="button"
@@ -799,6 +1006,7 @@ export function CommunityChat({
                                     Hủy
                                   </button>
                                   <Button
+                                    ref={editSave}
                                     className="min-h-9 rounded-lg px-3 text-xs"
                                     disabled={
                                       !editBody.trim() || edit.isPending
@@ -811,6 +1019,7 @@ export function CommunityChat({
                               </div>
                               {edit.isError ? (
                                 <p
+                                  ref={editWarning}
                                   role="alert"
                                   className="text-sm text-red-700"
                                 >
@@ -830,8 +1039,9 @@ export function CommunityChat({
                               ) : null}
                             </>
                           )}
-                          {remove.isError ? (
+                          {remove.isError && remove.variables === message.id ? (
                             <p
+                              ref={removalWarning}
                               role="alert"
                               className="mt-2 text-sm text-red-700"
                             >
@@ -859,7 +1069,7 @@ export function CommunityChat({
                   className="min-h-11 px-3 text-sm font-semibold text-[var(--theme-accent)]"
                   onClick={() => {
                     const element = timeline.current;
-                    if (element) element.scrollTop = element.scrollHeight;
+                    if (element) pinLatest(element);
                     atLatest.current = true;
                     setUnreadCount(0);
                   }}
@@ -879,12 +1089,10 @@ export function CommunityChat({
                   event.preventDefault();
                   const message = body.trim();
                   if (!message || sending.current) return;
-                  const previous = lastAttempt.current[room];
-                  const attempt =
-                    previous?.body === message
-                      ? previous
-                      : { body: message, clientMessageId: crypto.randomUUID() };
-                  lastAttempt.current[room] = attempt;
+                  const attempt = retry?.attempt ?? {
+                    body: message,
+                    clientMessageId: crypto.randomUUID(),
+                  };
                   sending.current = true;
                   send.mutate(attempt);
                 }}
@@ -896,6 +1104,7 @@ export function CommunityChat({
                   <span className="sr-only">Tin nhắn</span>
                   <textarea
                     id="community-chat-body"
+                    ref={composerInput}
                     className="min-h-11 w-full rounded-xl border border-[var(--theme-border)] bg-[var(--theme-elevated)] px-3 py-2.5 text-base font-normal leading-6 text-[var(--theme-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-accent)]"
                     maxLength={2000}
                     rows={1}
@@ -911,11 +1120,15 @@ export function CommunityChat({
                   />
                 </label>
                 <Button
+                  ref={sendButton}
+                  onClick={(event) => {
+                    keyboardSend.current = event.detail === 0;
+                  }}
                   className="min-h-11 shrink-0 rounded-lg px-3"
                   aria-label={
                     send.isPending
                       ? "Đang gửi"
-                      : send.isError
+                      : retry
                         ? "Thử gửi lại"
                         : "Gửi tin nhắn"
                   }
@@ -923,16 +1136,12 @@ export function CommunityChat({
                   disabled={!body.trim() || send.isPending}
                 >
                   <Send aria-hidden="true" className="size-4" />
-                  {send.isError ? "Thử gửi lại" : null}
+                  {retry && !send.isPending ? "Thử gửi lại" : null}
                 </Button>
               </form>
-              {send.isError && (
+              {retry && !send.isPending && (
                 <p role="alert" className="member-chat__feedback">
-                  {send.error instanceof ApiError
-                    ? send.error.status === 429
-                      ? "Bạn gửi tin quá nhanh. Vui lòng chờ một chút rồi thử lại."
-                      : send.error.message
-                    : "Chưa gửi được tin nhắn. Nội dung của bạn vẫn được giữ lại."}
+                  {retry.message}
                 </p>
               )}
             </>

@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { useAuthUser } from "@/lib/auth/user-context";
 import {
@@ -177,43 +178,43 @@ const adminItems: NavigationItem[] = [
     href: "/admin/employees",
     label: "Nhân sự",
     icon: UsersRound,
-    permission: "hr.employees.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/departments",
     label: "Phòng ban",
     icon: Building2,
-    permission: "hr.departments.manage",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/overtime",
     label: "Duyệt tăng ca",
     icon: Clock3,
-    permission: "hr.overtime.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/leave",
     label: "Duyệt nghỉ phép",
     icon: CalendarDays,
-    permission: "hr.leave.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/attendance",
     label: "Chấm công",
     icon: Clock3,
-    permission: "hr.attendance.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/attendance/worksites",
     label: "Điểm chấm công",
     icon: MapPinned,
-    permission: "hr.attendance.worksites.manage",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/payroll",
     label: "Bảng lương",
     icon: BadgeDollarSign,
-    permission: "hr.payroll.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/payments",
@@ -257,7 +258,7 @@ const adminItems: NavigationItem[] = [
     href: "/admin/dashboard",
     label: "Tổng quan vận hành",
     icon: Gauge,
-    permission: "dashboard.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/users",
@@ -275,7 +276,7 @@ const adminItems: NavigationItem[] = [
     href: "/admin/content",
     label: "Nội dung công bố",
     icon: FileText,
-    permission: "public_content.manage",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/historical-nominations",
@@ -287,19 +288,19 @@ const adminItems: NavigationItem[] = [
     href: "/admin/certificates",
     label: "Quản lý bằng xác lập",
     icon: BadgeCheck,
-    permission: "public_content.manage",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/audit",
     label: "Lịch sử hoạt động",
     icon: History,
-    permission: "audit.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/reports",
     label: "Báo cáo",
     icon: FileCheck2,
-    permission: "reports.read",
+    allowedRoles: ["SUPER_ADMIN"],
   },
   {
     href: "/admin/community",
@@ -314,7 +315,7 @@ const blockchainSignerItems: NavigationItem[] = [
     href: "/admin/registry",
     label: "Ghi nhận hồ sơ",
     icon: Signature,
-    permission: "blockchain.sign",
+    allowedRoles: ["SUPER_ADMIN"],
   },
 ];
 
@@ -521,7 +522,12 @@ function sectionsFor(
       ...(canAccess(blockchainSignerItems[0]!, roles, permissions)
         ? [{ label: "Xác lập", items: blockchainSignerItems }]
         : []),
-      { label: "Hỗ trợ", items: [adminSupportItem] },
+      {
+        label: "Hỗ trợ",
+        items: [
+          roles.includes("SUPER_ADMIN") ? adminSupportItem : publicSupportItem,
+        ],
+      },
     ];
   }
 
@@ -731,7 +737,7 @@ export function DashboardNavigation({
                       </>
                     );
                     return (
-                      <Link
+                      <IntentLink
                         title={item.label}
                         aria-label={item.label}
                         aria-current={active ? "page" : undefined}
@@ -750,7 +756,7 @@ export function DashboardNavigation({
                         onClick={onNavigate}
                       >
                         {content}
-                      </Link>
+                      </IntentLink>
                     );
                   })}
                 </div>

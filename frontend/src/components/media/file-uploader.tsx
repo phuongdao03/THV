@@ -58,6 +58,7 @@ interface FileUploaderProps {
 }
 
 const statusText: Record<UploadQueueItem["status"], string> = {
+  rejected: "Tệp bị từ chối",
   failed: "Tải tệp chưa thành công",
   inspecting: "Đang kiểm tra an toàn…",
   selected: "Sẵn sàng tải lên",
@@ -144,7 +145,7 @@ function overallStatus(
       : `Đã tải lên và kiểm tra an toàn ${completedCount} tệp.`;
   }
   if (status === "failed") {
-    return "Có tệp chưa tải thành công. Bạn có thể thử lại hoặc xóa tệp đó.";
+    return "Có tệp chưa tải thành công. Xem hướng dẫn bên cạnh từng tệp.";
   }
   if (status === "idle") return idleMessage ?? "Chưa chọn tệp.";
   if (count > 0 && status === "selected") {
@@ -367,7 +368,8 @@ export function FileUploader({
             <ul className="divide-y divide-[var(--theme-border)] border-y border-[var(--theme-border)]">
               {children}
               {items.map((item) => {
-                const hasError = item.status === "failed";
+                const hasError =
+                  item.status === "failed" || item.status === "rejected";
                 const isItemBusy = [
                   "signing",
                   "uploading",
@@ -426,7 +428,7 @@ export function FileUploader({
                       </div>
                       {!isBusy && !isItemBusy ? (
                         <div className="flex shrink-0 items-center gap-1">
-                          {hasError ? (
+                          {item.status === "failed" ? (
                             <button
                               aria-label={`Thử lại ${item.file.name}`}
                               className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-primary-800 hover:bg-primary-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-600 dark:text-primary-300 dark:hover:bg-primary-900/40"

@@ -46,6 +46,7 @@ export function PreparationRecoveryNotice({
         </div>
       </section>
     );
+  const savedAt = recovery.savedAt ? new Date(recovery.savedAt) : null;
   return (
     <div className="rounded-lg border border-[var(--theme-border)] px-4 py-3 text-sm text-[var(--theme-muted)]">
       <p role="status" aria-live="polite">
@@ -56,6 +57,17 @@ export function PreparationRecoveryNotice({
             : recovery.revision
               ? "Đã lưu phần chuẩn bị trên tài khoản."
               : "Phần chuẩn bị sẽ được lưu vào tài khoản."}
+        {recovery.revision && savedAt && Number.isFinite(savedAt.getTime()) ? (
+          <>
+            {" "}
+            <time dateTime={savedAt.toISOString()}>
+              {savedAt.toLocaleString("vi-VN", {
+                dateStyle: "short",
+                timeStyle: "short",
+              })}
+            </time>
+          </>
+        ) : null}
       </p>
       {recovery.recovered ? (
         <p className="mt-1">

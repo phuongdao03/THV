@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function InstallPage() {
   return (
     <div className="install-guide public-theme-surface min-h-[calc(100dvh-5rem)] px-5 py-8 sm:px-6 sm:py-16 lg:px-8">
-      <main className="mx-auto max-w-5xl">
+      <div className="install-guide__content mx-auto max-w-5xl">
         <header className="max-w-3xl">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--theme-accent)]">
             Ứng dụng Tinh Hoa Việt
@@ -79,7 +79,7 @@ export default function InstallPage() {
             </p>
           </div>
         </section>
-      </main>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -48,6 +48,9 @@ class PublicWorkCardView:
     historical_year: int | None = None
 
 
+_CatalogPage = tuple[tuple[PublicWorkCardView, ...], int]
+
+
 class PublicCatalogQueryService:
     def __init__(
         self,
@@ -73,7 +76,7 @@ class PublicCatalogQueryService:
         sort: PublicWorkSort,
         page: int,
         page_size: int,
-    ) -> tuple[tuple[PublicWorkCardView, ...], int]:
+    ) -> _CatalogPage:
         cache = self._cache if sort is not PublicWorkSort.FEATURED else None
         cache_key = public_catalog_cache_key(
             {
@@ -90,69 +93,78 @@ class PublicCatalogQueryService:
                 "page_size": page_size,
             }
         )
-        if cache is not None:
-            cached = await cache.get(cache_key)
-            if cached is not None:
-                try:
-                    cached_result = self._deserialize(cached)
-                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                    cached_result = None
-                if cached_result is not None:
-                    async with self._session.begin():
-                        safe = await self._repository.all_work_ids_are_public(
-                            tuple(view.id for view in cached_result[0])
-                        )
-                    if safe:
-                        return cached_result
-        now = self._clock().astimezone(UTC)
-        async with self._session.begin():
-            rows, total = await self._repository.list_public_works(
-                query=query.strip() if query else None,
-                category_slug=category_slug,
-                tag_slug=tag_slug,
-                organization_id=organization_id,
-                published_from=published_from,
-                published_to=published_to,
-                sort=sort.value,
-                offset=(page - 1) * page_size,
-                limit=page_size,
-                now=now,
-            )
-        result = (self._to_views(rows, now), total)
-        if cache is not None:
-            await cache.set(cache_key, self._serialize(*result))
-        return result
+
+        async def load() -> _CatalogPage:
+            now = self._clock().astimezone(UTC)
+            async with self._session.begin():
+                rows, total = await self._repository.list_public_works(
+                    query=query.strip() if query else None,
+                    category_slug=category_slug,
+                    tag_slug=tag_slug,
+                    organization_id=organization_id,
+                    published_from=published_from,
+                    published_to=published_to,
+                    sort=sort.value,
+                    offset=(page - 1) * page_size,
+                    limit=page_size,
+                    now=now,
+                )
+            return self._to_views(rows, now), total
+
+        return await self._load_page(load, cache, cache_key)
 
     async def list_featured(self, *, limit: int = 12) -> tuple[PublicWorkCardView, ...]:
         if not 1 <= limit <= 50:
             raise ValueError("limit must be between 1 and 50")
         cache_key = public_featured_cache_key(limit)
-        if self._cache is not None:
-            cached = await self._cache.get(cache_key)
-            cached_result: tuple[tuple[PublicWorkCardView, ...], int] | None = None
-            if cached is not None:
-                try:
-                    cached_result = self._deserialize(cached)
-                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                    pass
-                if cached_result is not None:
-                    views, _ = cached_result
-                    async with self._session.begin():
-                        safe = await self._repository.all_work_ids_are_public(
-                            tuple(view.id for view in views)
-                        )
-                    if safe:
-                        return views
-        now = self._clock().astimezone(UTC)
-        async with self._session.begin():
-            rows = await self._repository.list_featured_public_works(
-                now=now,
-                limit=limit,
-            )
-        views = self._to_views(rows, now)
-        if self._cache is not None:
-            await self._cache.set(cache_key, self._serialize(views, len(views)))
+
+        async def load() -> _CatalogPage:
+            now = self._clock().astimezone(UTC)
+            async with self._session.begin():
+                rows = await self._repository.list_featured_public_works(
+                    now=now,
+                    limit=limit,
+                )
+            views = self._to_views(rows, now)
+            return views, len(views)
+
+        views, _ = await self._load_page(load, self._cache, cache_key)
         return views
+
+    async def _still_public(self, views: tuple[PublicWorkCardView, ...]) -> bool:
+        if not views:
+            return True
+        async with self._session.begin():
+            return await self._repository.all_work_ids_are_public(
+                tuple(view.id for view in views)
+            )
+
+    async def _load_page(
+        self,
+        load: Callable[[], Awaitable[_CatalogPage]],
+        cache: PublicCatalogCache | None,
+        key: str,
+    ) -> _CatalogPage:
+        if cache is None:
+            return await load()
+
+        cached = await cache.get(key)
+        if cached is not None:
+            try:
+                page = self._deserialize(cached)
+            except (KeyError, TypeError, ValueError):
+                pass
+            else:
+                if await self._still_public(page[0]):
+                    return page
+
+        result = await load()
+        await cache.set(key, self._serialize(*result))
+        # Visibility can change during Redis I/O. Reload once without
+        # another cache write so pagination and totals reflect the change.
+        if not await self._still_public(result[0]):
+            return await load()
+        return result
 
     def _to_views(
         self,
@@ -223,7 +235,7 @@ class PublicCatalogQueryService:
         )
 
     @staticmethod
-    def _deserialize(value: str) -> tuple[tuple[PublicWorkCardView, ...], int]:
+    def _deserialize(value: str) -> _CatalogPage:
         payload = json.loads(value)
         views = tuple(
             PublicWorkCardView(

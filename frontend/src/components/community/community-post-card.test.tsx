@@ -67,6 +67,27 @@ beforeEach(() => {
 });
 
 describe("CommunityPostCard", () => {
+  it("refreshes a previously opened saved list only after a successful retry", async () => {
+    const client = new QueryClient();
+    const key = ["community", "bookmarks", 1, "viewer-1"];
+    client.setQueryData(key, { data: [] });
+    api.bookmarkPost.mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <CommunityPostCard post={post} />
+      </QueryClientProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Lưu bài viết" });
+    await user.click(button);
+    await screen.findByRole("alert");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+    await user.click(button);
+    await screen.findByRole("button", { name: "Đã lưu" });
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it("leads with real post media in a landscape crop", () => {
     render(
       <CommunityPostCard

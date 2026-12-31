@@ -105,6 +105,7 @@ docs/specs/*
 !docs/handoffs/process-page-redesign.md
 !docs/handoffs/community-profile-cover.md
 !docs/handoffs/google-first-login-onboarding.md
+!docs/handoffs/multi-role-qa.md
 CONTEXT.md
 
 # Local UI audits, logs and diagnostic scripts

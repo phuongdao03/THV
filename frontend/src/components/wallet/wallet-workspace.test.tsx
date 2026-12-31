@@ -133,6 +133,46 @@ describe("WalletWorkspace", () => {
     ).toBeNull();
   });
 
+  it("keeps a pending top-up out of posted history and pages through refunds", async () => {
+    const transactions = Array.from({ length: 11 }, (_, index) => ({
+      id: "journal-" + index,
+      kind: index === 10 ? "REVERSAL" : "PAYMENT",
+      description: index === 10 ? "Hoàn phí" : "Thanh toán phí",
+      walletDelta: index === 10 ? 100_000 : -10_000,
+      balanceAfter: index * 10_000,
+      createdAt: "2026-11-27T09:04:00Z",
+    }));
+    api.summary.mockResolvedValue({
+      ...summary,
+      transactions,
+      topups: [
+        {
+          id: "pending",
+          orderCode: "WAIT-1",
+          status: "PENDING",
+          amountMinor: 100_000,
+          expiresAt: "2026-11-28T09:10:00Z",
+        },
+      ],
+    });
+    renderWorkspace();
+    const history = within(
+      await screen.findByRole("region", { name: "Lịch sử thu chi" }),
+    );
+    expect(history.getAllByRole("listitem")).toHaveLength(10);
+    expect(history.getAllByText(/-10\.000/)).toHaveLength(10);
+    expect(history.queryByText(/WAIT-1/)).toBeNull();
+    fireEvent.click(history.getByRole("button", { name: "Trang sau" }));
+    expect(history.getAllByRole("listitem")).toHaveLength(1);
+    expect(history.getByText(/journal-10/)).toBeTruthy();
+    expect(history.getByText(/Đã ghi sổ/)).toBeTruthy();
+    expect(history.getByText(/\+100\.000/)).toBeTruthy();
+    expect(history.getByText("Hoàn phí")).toBeTruthy();
+    fireEvent.click(history.getByRole("button", { name: "Trang trước" }));
+    expect(history.getByText(/journal-0/)).toBeTruthy();
+    expect(api.summary).toHaveBeenCalledTimes(1);
+  });
+
   it("does not offer wallet top-ups to a super admin", async () => {
     auth.user = { id: "admin-1", roles: ["SUPER_ADMIN"] };
 

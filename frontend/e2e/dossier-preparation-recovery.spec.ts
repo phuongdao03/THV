@@ -25,6 +25,14 @@ test("preparation survives reload, offline edits, and a conflicting tab", async 
   );
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  let creates = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/v1/dossiers"
+    )
+      creates++;
+  });
   await page.goto("/dossiers/new");
   await page.locator(".dossier-type-option").first().click();
   await page.getByRole("button", { name: "Tiếp tục nhập thông tin" }).click();
@@ -37,7 +45,19 @@ test("preparation survives reload, offline edits, and a conflicting tab", async 
       .getByRole("status")
       .filter({ hasText: "Đã lưu phần chuẩn bị trên tài khoản." }),
   ).toBeVisible();
+  const savedTime = page.getByRole("status").locator("time");
+  await expect(savedTime).toHaveAttribute("datetime", /T/);
+  const savedAt = await savedTime.getAttribute("datetime");
+  await page.goto("/dossiers");
+  await page.goto("/dossiers/new");
+  const step = page
+    .getByRole("navigation", { name: "Các bước chuẩn bị hồ sơ nháp" })
+    .locator('[aria-current="step"]');
+  await expect(step).toContainText("Thông tin hồ sơ");
+  await expect(savedTime).toHaveAttribute("datetime", savedAt!);
   await page.reload();
+  await expect(step).toContainText("Thông tin hồ sơ");
+  await expect(savedTime).toHaveAttribute("datetime", savedAt!);
   await expect(page.getByLabel("Tên tài sản hoặc tác phẩm")).toHaveValue(
     "Di sản đang chuẩn bị",
   );
@@ -48,6 +68,7 @@ test("preparation survives reload, offline edits, and a conflicting tab", async 
   await context.setOffline(true);
   try {
     await page.getByLabel("Mô tả ngắn").fill("Nội dung nhập khi mất mạng");
+    await expect(savedTime).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Thử lưu lại" }),
     ).toBeVisible();
@@ -116,6 +137,7 @@ test("preparation survives reload, offline edits, and a conflicting tab", async 
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    expect(creates).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await tab.close();

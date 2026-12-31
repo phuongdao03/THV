@@ -123,7 +123,7 @@ export function RegisterForm({
       setEmailStatus("sending");
       setSubmitPhase("sending");
       try {
-        await deliverVerificationEmail(credential.user);
+        await deliverVerificationEmail(credential.user, next);
         setEmailStatus("sent");
       } finally {
         await signOut(auth).catch(() => undefined);

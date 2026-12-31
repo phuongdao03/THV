@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/button";
 import { ApiError, authApi } from "@/lib/api/client";
 import { tokenSchema, type TokenValues } from "@/lib/auth/schemas";
 
-export function VerifyEmailForm({ token }: { token: string }) {
+export function VerifyEmailForm({
+  token,
+  loginHref,
+}: {
+  token: string;
+  loginHref: string;
+}) {
   const [submitError, setSubmitError] = useState<string>();
   const [verified, setVerified] = useState(false);
   const {
@@ -38,7 +44,7 @@ export function VerifyEmailForm({ token }: { token: string }) {
   return (
     <AuthCard
       description="Xác nhận địa chỉ email trước khi đăng nhập."
-      footer={<AuthLink href="/login">Đến trang đăng nhập</AuthLink>}
+      footer={<AuthLink href={loginHref}>Đến trang đăng nhập</AuthLink>}
       title="Xác minh email"
     >
       {verified ? (

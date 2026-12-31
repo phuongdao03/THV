@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   hasAnyRole,
+  isCustomerAccount,
   resolveDefaultWorkspace,
   resolveAdminEntryPoint,
   resolveWorkspacePersona,
@@ -38,11 +39,35 @@ describe("role workspaces", () => {
     });
     expect(resolveAdminEntryPoint(["USER"], [])).toBeNull();
     expect(resolveAdminEntryPoint(["USER"], ["review.assign"])).toBeNull();
-    expect(
-      resolveAdminEntryPoint(["USER"], ["hr.attendance.worksites.manage"])
-        ?.href,
-    ).toBe("/admin/attendance/worksites");
   });
+
+  it.each([
+    "hr.attendance.read",
+    "hr.employees.read",
+    "hr.departments.manage",
+    "hr.leave.read",
+    "hr.overtime.read",
+    "hr.payroll.read",
+    "hr.attendance.worksites.manage",
+    "dashboard.read",
+    "staff.read",
+    "audit.read",
+    "reports.read",
+    "public_content.manage",
+  ])(
+    "skips inaccessible destinations without reclassifying staff with %s",
+    (grant) => {
+      const roles = ["USER"];
+      expect(isCustomerAccount({ roles, permissions: [grant] })).toBe(false);
+      expect(resolveAdminEntryPoint(roles, [grant])).toBeNull();
+      expect(
+        resolveAdminEntryPoint(roles, [grant, "community.moderate"])?.href,
+      ).toBe("/admin/community");
+      expect(resolveAdminEntryPoint(["SUPER_ADMIN"], [grant])?.href).toBe(
+        "/admin",
+      );
+    },
+  );
 
   it("exposes moderator administration only with its permission", () => {
     expect(resolveAdminEntryPoint(["MODERATOR"])).toBeNull();

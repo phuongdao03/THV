@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Search, UsersRound, X } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import {
   ApiError,
@@ -14,6 +14,7 @@ import type {
   OvertimeRequestStatus,
 } from "@/lib/api/types";
 import { HrReportDownload } from "@/components/hr/hr-report-download";
+import { HrPagination } from "./hr-pagination";
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
 
 const fieldClass =
@@ -46,6 +47,8 @@ function apiMessage(error: unknown) {
 
 export function AdminOvertimeWorkspace() {
   const queryClient = useQueryClient();
+  const listRef = useRef<HTMLElement>(null);
+  const [page, setPage] = useState(1);
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("");
@@ -57,12 +60,20 @@ export function AdminOvertimeWorkspace() {
     queryFn: () => hrDepartmentApi.list({ pageSize: 100 }),
   });
   const overtime = useQuery({
-    queryKey: ["hr", "admin-overtime-requests", search, departmentId, status],
+    queryKey: [
+      "hr",
+      "admin-overtime-requests",
+      search,
+      departmentId,
+      status,
+      page,
+    ],
     queryFn: () =>
       hrAdminOvertimeApi.list({
         search: search || undefined,
         departmentId: departmentId || undefined,
         status: status || undefined,
+        page,
         pageSize: 100,
       }),
   });
@@ -83,6 +94,7 @@ export function AdminOvertimeWorkspace() {
 
   function submitFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setPage(1);
     setSearch(searchDraft.trim());
   }
   function confirm(event: FormEvent<HTMLFormElement>) {
@@ -129,7 +141,10 @@ export function AdminOvertimeWorkspace() {
           Phòng ban
           <select
             className={fieldClass}
-            onChange={(event) => setDepartmentId(event.target.value)}
+            onChange={(event) => {
+              setPage(1);
+              setDepartmentId(event.target.value);
+            }}
             value={departmentId}
           >
             <option value="">Tất cả phòng ban</option>
@@ -144,9 +159,10 @@ export function AdminOvertimeWorkspace() {
           Trạng thái
           <select
             className={fieldClass}
-            onChange={(event) =>
-              setStatus(event.target.value as OvertimeRequestStatus | "")
-            }
+            onChange={(event) => {
+              setPage(1);
+              setStatus(event.target.value as OvertimeRequestStatus | "");
+            }}
             value={status}
           >
             <option value="">Tất cả</option>
@@ -243,8 +259,11 @@ export function AdminOvertimeWorkspace() {
         </form>
       ) : null}
       <section
+        ref={listRef}
+        tabIndex={0}
+        aria-busy={overtime.isPending}
         aria-labelledby="overtime-list-title"
-        className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white"
+        className="scroll-mt-24 overflow-x-auto rounded-2xl border border-neutral-200 bg-white"
       >
         <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-5 py-3">
           <h2
@@ -378,6 +397,14 @@ export function AdminOvertimeWorkspace() {
             ))}
           </tbody>
         </table>
+        {overtime.isSuccess ? (
+          <HrPagination
+            label="Chuyển trang yêu cầu tăng ca"
+            listRef={listRef}
+            meta={overtime.data.meta}
+            onPageChange={setPage}
+          />
+        ) : null}
       </section>
     </section>
   );

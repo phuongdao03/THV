@@ -38,6 +38,7 @@ export function useDossierPreparation({
   const [ready, setReady] = useState(!userId);
   const [loadedUserId, setLoadedUserId] = useState<string>();
   const [revisionValue, setRevisionValue] = useState(0);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -96,6 +97,7 @@ export function useDossierPreparation({
         const remoteValue = remote.payload ?? EMPTY_PREPARATION;
         revision.current = remote.revision;
         setRevisionValue(remote.revision);
+        setSavedAt(remote.updatedAt);
         acknowledged.current = serializePreparation(remoteValue);
         setSaved(acknowledged.current);
         if (
@@ -131,6 +133,7 @@ export function useDossierPreparation({
         if (backup) {
           revision.current = backup.revision;
           setRevisionValue(backup.revision);
+          setSavedAt(null);
           acknowledged.current = null;
           setSaved(null);
           restore.current(backup.payload);
@@ -190,6 +193,7 @@ export function useDossierPreparation({
           verifyOwner(result, userId);
           revision.current = result.revision;
           setRevisionValue(result.revision);
+          setSavedAt(result.updatedAt);
           acknowledged.current = pendingSerialized;
           setSaved(pendingSerialized);
           if (serializePreparation(latest.current) === pendingSerialized)
@@ -212,6 +216,7 @@ export function useDossierPreparation({
               ) {
                 revision.current = remote.revision;
                 setRevisionValue(remote.revision);
+                setSavedAt(remote.updatedAt);
                 acknowledged.current = serializePreparation(latest.current);
                 setSaved(acknowledged.current);
                 clearPreparationBackup(userId);
@@ -309,6 +314,7 @@ export function useDossierPreparation({
     if (!conflict || !userId) return;
     revision.current = conflict.revision;
     setRevisionValue(conflict.revision);
+    setSavedAt(conflict.updatedAt);
     const payload = conflict.payload ?? EMPTY_PREPARATION;
     acknowledged.current = serializePreparation(payload);
     setSaved(acknowledged.current);
@@ -321,6 +327,7 @@ export function useDossierPreparation({
     if (!conflict) return;
     revision.current = conflict.revision;
     setRevisionValue(conflict.revision);
+    setSavedAt(conflict.updatedAt);
     acknowledged.current = serializePreparation(
       conflict.payload ?? EMPTY_PREPARATION,
     );
@@ -337,6 +344,10 @@ export function useDossierPreparation({
     storageError,
     recovered,
     revision: userId ? revisionValue : undefined,
+    savedAt:
+      userId && userId === loadedUserId && !dirty && !saving && !conflict
+        ? savedAt
+        : null,
     flush: () => (conflict ? Promise.resolve() : persist()),
     retryLoad: () => setAttempt((count) => count + 1),
     checkConflict: async () => {

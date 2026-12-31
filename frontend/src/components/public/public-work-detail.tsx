@@ -18,7 +18,15 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { HistoricalCertificatePresentation } from "@/components/certificates/historical-certificate-presentation";
-import { useEffect, useId, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { usePublicPageSession } from "./use-public-page-session";
 
 import { AdaptiveVideo } from "@/components/public/adaptive-video";
 import { ImageLoadingStatus } from "@/components/media/image-loading-status";
@@ -26,6 +34,7 @@ import { CommunityWorkDiscussions } from "@/components/community/community-work-
 import { WorkCoverPlaceholder } from "@/components/public/work-cover-placeholder";
 import { PublicationCover } from "@/components/public/publication-cover";
 import { PublicWorkCard } from "@/components/public/public-work-card";
+import { PublicContentReportDialog } from "./public-content-report-dialog";
 import { PublicWorkShareControls } from "@/components/public/public-work-share-controls";
 import { Button } from "@/components/ui/button";
 import { ApiError, publicApi } from "@/lib/api/client";
@@ -48,72 +57,133 @@ export function PublicWorkDetailPage({
   initialDetail?: PublicWorkDetail;
   slug: string;
 }) {
+  const { generation, hidden, offline } = usePublicPageSession();
+  const active = !hidden && !offline;
   const detail = useQuery({
-    queryKey: ["public-work-detail", slug],
-    queryFn: () => publicApi.work(slug),
-    initialData: initialDetail,
+    queryKey: ["public-work-detail", slug, generation],
+    queryFn: ({ signal }) => publicApi.work(slug, signal),
+    initialData: generation === 0 ? initialDetail : undefined,
+    enabled: active,
+    gcTime: 0,
     retry: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const error = detail.error as ApiError | null;
+  const visible = active && !error ? detail.data : undefined;
+  // The browser tab and the BFCache snapshot must not retain a revoked title.
+  const title = visible?.title ?? "Thông tin đề cử";
+  useLayoutEffect(() => {
+    document.title = `${title} | Đề cử Tinh Hoa Việt`;
+  }, [title]);
 
-  if (detail.isPending) return <DetailSkeleton />;
-  if (error?.status === 404) return <UnavailableWork />;
-  if (detail.error || !detail.data) {
-    return (
-      <div className="public-status-layout">
-        <section
-          aria-labelledby="work-load-error-title"
-          className="public-status-panel"
-          role="status"
-        >
-          <CircleHelp
-            aria-hidden="true"
-            className="public-status-panel__icon mx-auto size-9"
+  // Remounting the presentation after a refresh is still the same visit.
+  const viewed = useRef<string | null>(null);
+  const canonicalSlug = visible?.canonicalSlug;
+  useEffect(() => {
+    if (
+      !canonicalSlug ||
+      disableViewTracking ||
+      viewed.current === canonicalSlug ||
+      document.hidden ||
+      !navigator.onLine
+    )
+      return;
+    viewed.current = canonicalSlug;
+    void publicApi.recordView(canonicalSlug).catch(() => undefined);
+  }, [canonicalSlug, disableViewTracking]);
+
+  // Keep an unfinished report in this visit only. A different work or a
+  // definitive withdrawal must never inherit its fields.
+  const [reportId, setReportId] = useState<string | null>(null);
+  const closeReport = useCallback(() => setReportId(null), []);
+  const keepReport =
+    reportId !== null &&
+    error?.status !== 404 &&
+    (!visible || visible.id === reportId);
+  return (
+    <>
+      {renderWork()}
+      {keepReport && (
+        <div className="public-theme-surface">
+          <PublicContentReportDialog
+            key={reportId}
+            workId={reportId}
+            title={visible?.title}
+            onClose={closeReport}
           />
-          <h1
-            className="public-status-panel__title mt-5 text-2xl font-bold"
-            id="work-load-error-title"
-          >
-            Chưa thể tải tác phẩm
-          </h1>
-          <p className="public-status-panel__copy mt-2 text-sm leading-6">
-            Dịch vụ công khai đang gián đoạn. Hãy thử lại sau ít phút.
+        </div>
+      )}
+    </>
+  );
+
+  function renderWork() {
+    if (offline)
+      return (
+        <div className="public-status-layout">
+          <p className="public-status-panel" role="status">
+            Chưa có kết nối. Tác phẩm sẽ tải lại khi có mạng.
           </p>
-          <Button className="mt-5" onClick={() => detail.refetch()}>
-            <RotateCcw className="size-4" /> Thử lại
-          </Button>
-        </section>
-      </div>
+        </div>
+      );
+    if (hidden || detail.isPending) return <DetailSkeleton />;
+    if (error?.status === 404) return <UnavailableWork />;
+    if (detail.error || !detail.data) {
+      return (
+        <div className="public-status-layout">
+          <section
+            aria-labelledby="work-load-error-title"
+            className="public-status-panel"
+            role="status"
+          >
+            <CircleHelp
+              aria-hidden="true"
+              className="public-status-panel__icon mx-auto size-9"
+            />
+            <h1
+              className="public-status-panel__title mt-5 text-2xl font-bold"
+              id="work-load-error-title"
+            >
+              Chưa thể tải tác phẩm
+            </h1>
+            <p className="public-status-panel__copy mt-2 text-sm leading-6">
+              Dịch vụ công khai đang gián đoạn. Hãy thử lại sau ít phút.
+            </p>
+            <Button className="mt-5" onClick={() => detail.refetch()}>
+              <RotateCcw className="size-4" /> Thử lại
+            </Button>
+          </section>
+        </div>
+      );
+    }
+    return (
+      <PublicWorkPresentation
+        detail={detail.data}
+        generation={generation}
+        onReport={() => setReportId(detail.data.id)}
+      />
     );
   }
-  return (
-    <PublicWorkPresentation
-      detail={detail.data}
-      disableViewTracking={disableViewTracking}
-    />
-  );
 }
 
 export function PublicWorkPresentation({
   detail,
-  disableViewTracking = false,
+  onReport,
+  generation = 0,
   preview = false,
 }: {
   detail: PublicWorkDetail;
-  disableViewTracking?: boolean;
+  onReport?: () => void;
+  generation?: number;
   preview?: boolean;
 }) {
-  useEffect(() => {
-    if (!preview && !disableViewTracking)
-      void publicApi.recordView(detail.canonicalSlug).catch(() => undefined);
-  }, [detail.canonicalSlug, disableViewTracking, preview]);
-
   const verification = useQuery({
     queryKey: [
       "public-work-verification",
       detail.certificate?.certificateNumber,
+      generation,
     ],
+    gcTime: 0,
     queryFn: () =>
       publicApi.verifyNumber(detail.certificate!.certificateNumber),
     enabled: !preview && Boolean(detail.certificate?.certificateNumber),
@@ -251,7 +321,9 @@ export function PublicWorkPresentation({
                 ))}
               </div>
             </section>
-            {!preview ? <PublicWorkShareControls detail={detail} /> : null}
+            {!preview && onReport ? (
+              <PublicWorkShareControls detail={detail} onReport={onReport} />
+            ) : null}
           </div>
           <aside className="h-fit min-w-0 divide-y divide-white/10 border-y border-white/10">
             <CertificatePanel

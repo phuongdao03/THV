@@ -21,7 +21,7 @@ dependencies = [
   "Pillow==13.0.0",
   "pydantic==2.13.4",
   "pydantic-settings==2.14.2",
-  "PyJWT==2.14.0",
+  "PyJWT==2.15.0",
   "qrcode[pil]==8.2",
   "redis==8.0.1",
   "reportlab==5.0.0",
@@ -51,6 +51,9 @@ exclude = [
   "app/modules/blockchain/human_signing_dependencies.py",
   "app/modules/blockchain/human_signing_service.py",
   "app/modules/blockchain/service.py",
+  # QA commands run from the checkout, not the installed application.
+  "app/scripts/export_qa_api_inventory.py",
+  "app/scripts/smoke_qa_sessions.py",
   "app/workers/blockchain_tasks.py",
   "app/tests/**",
 ]

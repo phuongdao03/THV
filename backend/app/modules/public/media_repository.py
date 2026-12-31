@@ -69,7 +69,7 @@ class PublicMediaRepository:
         )
 
     async def get_relation_with_asset(
-        self, relation_id: UUID, *, for_update: bool = False
+        self, relation_id: UUID, *, for_update: bool = False, refresh: bool = False
     ) -> tuple[PublicWorkMedia, MediaAsset] | None:
         statement = (
             select(PublicWorkMedia, MediaAsset)
@@ -77,9 +77,9 @@ class PublicMediaRepository:
             .where(PublicWorkMedia.id == relation_id)
         )
         if for_update:
-            statement = statement.with_for_update().execution_options(
-                populate_existing=True
-            )
+            statement = statement.with_for_update()
+        if for_update or refresh:
+            statement = statement.execution_options(populate_existing=True)
         row = (await self._session.execute(statement)).one_or_none()
         return cast(tuple[PublicWorkMedia, MediaAsset] | None, row)
 

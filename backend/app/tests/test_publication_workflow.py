@@ -266,6 +266,10 @@ def test_publish_checklist_permission_version_and_reason(tmp_path: Path) -> None
                 assert work is not None
                 assert media_id is not None
                 work.thumbnail_media_id = media_id
+                dossier_rows = select(Dossier.__table__)
+                certificate_rows = select(Certificate.__table__)
+                dossier_before = (await session.execute(dossier_rows)).one()
+                certificate_before = (await session.execute(certificate_rows)).one()
 
             with pytest.raises(PublicWorkNotPublishableError) as error:
                 await service.publish(
@@ -326,6 +330,8 @@ def test_publish_checklist_permission_version_and_reason(tmp_path: Path) -> None
             )
             assert suspended.publication_status is PublicationStatus.SUSPENDED
             assert suspended.visibility is PublicWorkVisibility.PRIVATE
+            assert (await session.execute(dossier_rows)).one() == dossier_before
+            assert (await session.execute(certificate_rows)).one() == certificate_before
             assert await session.scalar(select(func.count()).select_from(AuditLog)) == 2
             event_count = await session.scalar(
                 select(func.count()).select_from(OutboxEvent)

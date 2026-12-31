@@ -221,6 +221,61 @@ def test_other_owner_and_budget_contention_are_rejected():
     asyncio.run(scenario())
 
 
+def test_expired_voucher_invalidates_membership_quote_before_purchase():
+    async def scenario():
+        from app.modules.memberships.models import MembershipPlan, MembershipPurchase
+        from app.modules.memberships.service import MembershipService
+        from app.modules.payments.errors import PaymentConflictError
+        from app.modules.wallet.models import WalletJournal
+
+        engine, factory, user, _, _, voucher_id, _ = await setup()
+        try:
+            async with factory() as session:
+                plan = MembershipPlan(
+                    name="Companion",
+                    tier="COMPANION",
+                    amount_minor=100_000,
+                    duration_days=30,
+                )
+                session.add(plan)
+                claim = await session.get(VoucherClaim, voucher_id)
+                claim.expires_at = datetime.now(UTC) + timedelta(days=1)
+                await session.commit()
+                plan_id = plan.id
+                service = MembershipService(session)
+                quote = await service.quote(user, plan_id, voucher_id=voucher_id)
+                assert quote["amount_due_minor"] == 0
+                assert quote["discount_vnd"] == 100_000
+
+            async with factory() as session, session.begin():
+                claim = await session.get(VoucherClaim, voucher_id)
+                claim.expires_at = datetime.now(UTC) - timedelta(days=1)
+
+            async with factory() as session:
+                service = MembershipService(session)
+                with pytest.raises(PaymentConflictError):
+                    await service.quote(user, plan_id, voucher_id=voucher_id)
+                with pytest.raises(DomainError) as error:
+                    await service.purchase(
+                        user,
+                        plan_id,
+                        "expired-member",
+                        expected_amount_minor=0,
+                        voucher_id=voucher_id,
+                    )
+
+                assert error.value.code == "VOUCHER_EXPIRED"
+                assert error.value.status_code == 409
+
+            async with factory() as session:
+                assert await session.scalar(select(MembershipPurchase.id)) is None
+                assert await session.scalar(select(WalletJournal.id)) is None
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_zero_price_membership_purchase_preserves_foreign_keys_and_replay():
     async def scenario():
         from sqlalchemy import text

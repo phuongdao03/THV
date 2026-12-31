@@ -423,6 +423,24 @@ class CommunityRepository:
         rows = self._rows(result.all())
         return rows[0] if rows else None
 
+    async def lock_draft_creation(
+        self, author_id: UUID, key: UUID
+    ) -> CommunityPost | None:
+        # Serialize first writes even before a post exists. The unique index
+        # remains the database invariant for writers outside this service.
+        await self._session.scalar(
+            select(User.id).where(User.id == author_id).with_for_update()
+        )
+        statement = (
+            select(CommunityPost)
+            .where(
+                CommunityPost.author_user_id == author_id,
+                CommunityPost.creation_key == key,
+            )
+            .with_for_update()
+        )
+        return cast(CommunityPost | None, await self._session.scalar(statement))
+
     async def get_post(
         self, post_id: UUID, *, for_update: bool = False
     ) -> CommunityPost | None:

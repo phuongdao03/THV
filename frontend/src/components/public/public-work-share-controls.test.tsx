@@ -51,7 +51,7 @@ describe("PublicWorkShareControls", () => {
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
     vi.mocked(publicApi.recordShare).mockResolvedValue({ accepted: true });
-    render(<PublicWorkShareControls detail={detail} />);
+    render(<PublicWorkShareControls detail={detail} onReport={vi.fn()} />);
 
     const copyButton = screen.getAllByRole("button")[1];
     if (copyButton === undefined)
@@ -72,7 +72,7 @@ describe("PublicWorkShareControls", () => {
       value: vi.fn().mockResolvedValue(undefined),
     });
     vi.mocked(publicApi.recordShare).mockResolvedValue({ accepted: true });
-    render(<PublicWorkShareControls detail={detail} />);
+    render(<PublicWorkShareControls detail={detail} onReport={vi.fn()} />);
 
     const nativeShareButton = screen.getAllByRole("button")[0];
     if (nativeShareButton === undefined) {
@@ -89,7 +89,7 @@ describe("PublicWorkShareControls", () => {
   });
 
   it("offers the canonical public page alongside the QR image", () => {
-    render(<PublicWorkShareControls detail={detail} />);
+    render(<PublicWorkShareControls detail={detail} onReport={vi.fn()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "QR" }));
 

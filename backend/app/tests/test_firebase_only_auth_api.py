@@ -12,6 +12,7 @@ from app.db.session import get_session
 from app.main import create_application
 from app.modules.auth.dependencies import (
     get_firebase_auth_runtime,
+    get_firebase_verification_email_service,
     get_session_service,
 )
 from app.modules.auth.firebase_provider import FirebaseClaims
@@ -77,7 +78,11 @@ def test_firebase_exchange_is_the_only_google_auth_surface() -> None:
             yield
 
         async def stub_database_session():
-            yield SimpleNamespace(begin=begin, get=AsyncMock(return_value=None))
+            yield SimpleNamespace(
+                begin=begin,
+                get=AsyncMock(return_value=None),
+                in_transaction=lambda: False,
+            )
 
         app.dependency_overrides[get_session] = stub_database_session
         app.dependency_overrides[get_settings] = lambda: settings
@@ -112,3 +117,36 @@ def test_legacy_google_secret_configuration_is_removed() -> None:
     fields = Settings.model_fields
     assert not any(name.startswith("google_oidc_") for name in fields)
     assert "oauth_state_ttl_seconds" not in fields
+
+
+def test_firebase_verification_email_optional_destination() -> None:
+    async def scenario() -> None:
+        settings = Settings(app_env="local", firebase_project_id="cns-local")
+        app = create_application(settings=settings, health_service=HealthService({}))
+        mail = AsyncMock()
+        app.dependency_overrides[get_settings] = lambda: settings
+        app.dependency_overrides[get_firebase_verification_email_service] = lambda: mail
+        path = "/api/v1/auth/firebase/verification-email"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            for destination in (None, "/community/mine?status=DRAFT&page=2"):
+                payload = {"idToken": "x" * 120}
+                if destination:
+                    payload["next"] = destination
+                result = await client.post(path, json=payload)
+                assert result.status_code == 202
+                assert "set-cookie" not in result.headers
+                mail.send.assert_awaited_once_with(
+                    id_token=payload["idToken"],
+                    client_ip="127.0.0.1",
+                    destination=destination,
+                )
+                mail.reset_mock()
+            invalid = await client.post(
+                path, json={"idToken": "x" * 120, "next": ["/works"]}
+            )
+            assert invalid.status_code == 422
+            mail.send.assert_not_awaited()
+
+    asyncio.run(scenario())

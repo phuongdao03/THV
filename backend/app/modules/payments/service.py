@@ -1344,15 +1344,9 @@ class PaymentService:
             )
         except InvalidWebhookError as exc:
             raise PaymentInvalidWebhookError() from exc
-        mismatch = False
         conflict_outcome: str | None = None
         newly_paid = False
         async with self._session.begin():
-            duplicate = await self._payments.get_event(event.provider_event_id)
-            if duplicate is not None:
-                return self._view(
-                    await self._required_order(duplicate.payment_order_id)
-                )
             order = await self._payments.get_by_provider_order(
                 self._provider_name,
                 event.provider_order_id,
@@ -1364,14 +1358,34 @@ class PaymentService:
                 )
                 if (
                     reserved is not None
-                    and reserved.provider_order_id is None
+                    and reserved.provider_order_id in {None, event.provider_order_id}
                     and reserved.provider == self._provider_name
                 ):
                     order = reserved
+            # A concurrent delivery may have committed while we waited for the
+            # order lock. Read its event only after acquiring that lock.
+            duplicate = await self._payments.get_event(event.provider_event_id)
+            if duplicate is not None and (
+                order is None or duplicate.payment_order_id != order.id
+            ):
+                raise PaymentConflictError()
             if order is None:
                 if await self.wallet_service().settle_event(event):
                     return None
                 raise PaymentNotFoundError()
+            mismatch = (
+                event.amount_minor != order.amount_minor
+                or event.currency != order.currency
+                or (
+                    event.order_code is not None
+                    and event.order_code != order.order_code
+                )
+            )
+            if duplicate is not None:
+                if mismatch:
+                    raise PaymentAmountMismatchError()
+                return self._view(order)
+
             payment_event = PaymentEvent(
                 id=self._uuid_factory(),
                 payment_order_id=order.id,
@@ -1381,15 +1395,7 @@ class PaymentService:
                 payload_redacted=dict(event.payload_redacted),
             )
             self._payments.add_event(payment_event)
-            if (
-                event.amount_minor != order.amount_minor
-                or event.currency != order.currency
-                or (
-                    event.order_code is not None
-                    and event.order_code != order.order_code
-                )
-            ):
-                mismatch = True
+            if mismatch:
                 payment_event.processed_at = self._clock()
             elif event.event_type == "payment.paid":
                 if order.provider_order_id is None:

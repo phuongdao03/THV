@@ -1,7 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { publicApi } from "@/lib/api/client";
 import { VerificationPanel } from "@/components/public/verification-panel";
 
 const verifyToken = vi.hoisted(() => vi.fn());
@@ -27,7 +32,154 @@ function renderPanel() {
   );
 }
 
+const activeCertificate = {
+  status: "VALID",
+  checkedAt: "2026-08-12T08:00:00Z",
+  certificateNumber: "THV-2026-0001",
+  documents: [],
+};
+const validTitle = /Bằng xác lập đang có hiệu lực/;
+
+describe("verification freshness", () => {
+  it.each(["offline", "restore", "tab"])(
+    "hides the previous result during %s and refreshes history",
+    async (reason) => {
+      let finish!: (data: unknown) => void;
+      verifyToken
+        .mockReset()
+        .mockResolvedValueOnce(activeCertificate)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+        );
+      certificateVersions.mockReset().mockResolvedValue([]);
+      renderPanel();
+      await screen.findByText(validTitle);
+      await waitFor(() => expect(certificateVersions).toHaveBeenCalledTimes(1));
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+      try {
+        if (reason === "offline") fireEvent(window, new Event("offline"));
+        if (reason === "restore")
+          fireEvent(
+            window,
+            new PageTransitionEvent("pagehide", { persisted: true }),
+          );
+        if (reason === "tab") {
+          hidden.mockReturnValue(true);
+          fireEvent(document, new Event("visibilitychange"));
+        }
+        expect(screen.queryByText(validTitle)).toBeNull();
+        expect(screen.queryByText("Lịch sử xác nhận")).toBeNull();
+        if (reason === "offline") fireEvent(window, new Event("online"));
+        if (reason === "restore")
+          fireEvent(
+            window,
+            new PageTransitionEvent("pageshow", { persisted: true }),
+          );
+        if (reason === "tab") {
+          hidden.mockReturnValue(false);
+          fireEvent(document, new Event("visibilitychange"));
+        }
+        await waitFor(() => expect(verifyToken).toHaveBeenCalledTimes(2));
+        expect(screen.queryByText(validTitle)).toBeNull();
+        finish({ ...activeCertificate, status: "REVOKED" });
+        await screen.findByText("Bằng xác lập đã được thu hồi");
+        await waitFor(() =>
+          expect(certificateVersions).toHaveBeenCalledTimes(2),
+        );
+      } finally {
+        hidden.mockRestore();
+        onlineManager.setOnline(true);
+      }
+    },
+  );
+
+  it("cannot revive an in-flight result after a persisted restore", async () => {
+    let finish!: (data: unknown) => void;
+    verifyToken
+      .mockReset()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      )
+      .mockRejectedValueOnce(new Error("offline"));
+    renderPanel();
+    await waitFor(() => expect(verifyToken).toHaveBeenCalledTimes(1));
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    finish(activeCertificate);
+    await screen.findByText("Chưa tải được kết quả tra cứu");
+    expect(screen.queryByText(validTitle)).toBeNull();
+  });
+});
+
 describe("VerificationPanel", () => {
+  it("never sends the previous search under a newly selected identifier type", async () => {
+    const number = vi.mocked(publicApi.verifyNumber);
+    const transaction = vi.mocked(publicApi.verifyTransaction);
+    number.mockResolvedValueOnce({ status: "NOT_FOUND" } as Awaited<
+      ReturnType<typeof publicApi.verifyNumber>
+    >);
+    transaction.mockResolvedValueOnce({ status: "NOT_FOUND" } as Awaited<
+      ReturnType<typeof publicApi.verifyTransaction>
+    >);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <VerificationPanel initialLookup="SAMPLE-1" />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Không tìm thấy bằng xác lập");
+    fireEvent.change(screen.getByLabelText("Cách tra cứu"), {
+      target: { value: "transaction" },
+    });
+    expect(transaction).not.toHaveBeenCalled();
+    expect(screen.queryByText("Không tìm thấy bằng xác lập")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Thông tin cần tra cứu"), {
+      target: { value: " CHECK-2 " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Kiểm tra" }));
+    await waitFor(() => expect(transaction).toHaveBeenCalledWith("CHECK-2"));
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("distinguishes unavailable version history from an empty history", async () => {
+    verifyToken.mockResolvedValue({
+      status: "REVOKED",
+      certificateNumber: "DEMO-1",
+    });
+    certificateVersions
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([]);
+    renderPanel();
+    const retry = await screen.findByRole("button", {
+      name: "Tải lại lịch sử",
+    });
+    expect(
+      screen.getByRole("heading", { name: "Bằng xác lập đã được thu hồi" }),
+    ).toBeDefined();
+    expect(screen.queryByText("Chưa có lịch sử công khai bổ sung.")).toBeNull();
+    fireEvent.click(retry);
+    await screen.findByText("Chưa có lịch sử công khai bổ sung.");
+  });
+
+  it.each([
+    ["PENDING", "Đang chờ xác nhận"],
+    ["EXPIRED", "Bằng xác lập đã hết hạn"],
+    ["MISMATCH", "Thông tin tài liệu không khớp với bản đã ghi nhận."],
+  ])("announces %s without implying success", async (status, title) => {
+    verifyToken.mockResolvedValue({ status });
+    certificateVersions.mockClear();
+    renderPanel();
+    const heading = await screen.findByRole("heading", { name: title });
+    expect(heading.closest('[aria-live="polite"]')).not.toBeNull();
+    expect(certificateVersions).not.toHaveBeenCalled();
+    expect(screen.queryByText("Đang tải lịch sử…")).toBeNull();
+    expect(screen.queryByText("Bằng xác lập đang có hiệu lực")).toBeNull();
+  });
+
   it("shows a published certificate without implying a successful chain check", async () => {
     verifyToken.mockResolvedValue({
       status: "PENDING",

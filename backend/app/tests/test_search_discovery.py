@@ -59,6 +59,11 @@ class RecordingRepository:
             ),
         )
 
+    async def visible_related(
+        self, slug: str, rows: tuple[RelatedWork, ...]
+    ) -> tuple[RelatedWork, ...]:
+        return rows
+
     async def analytics(self, **kwargs: object) -> SearchAnalyticsSummary:
         del kwargs
         return SearchAnalyticsSummary(10, 2, 4, 120, ())
@@ -127,6 +132,9 @@ class ResultRepository:
             ),
             None,
         )
+
+    async def page_is_visible(self, page: SearchPage, filters: object) -> bool:
+        return True
 
     async def facets(self, query: object, **kwargs: object) -> object:
         raise AssertionError("not used")

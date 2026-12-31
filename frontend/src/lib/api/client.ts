@@ -346,6 +346,16 @@ function refreshSession(): Promise<void> {
   return sessionRefreshInFlight;
 }
 
+const GET_TIMEOUT_MS = 10_000;
+
+function requestTimeoutError() {
+  return new ApiError(
+    "Chưa nhận được phản hồi. Hãy kiểm tra trạng thái trước khi thử lại.",
+    "REQUEST_TIMEOUT",
+    408,
+  );
+}
+
 async function requestEnvelope<Data>(
   path: string,
   init: RequestInit = {},
@@ -364,7 +374,8 @@ async function requestEnvelope<Data>(
   }
 
   const signal =
-    init.signal ?? (method === "GET" ? AbortSignal.timeout(10_000) : undefined);
+    init.signal ??
+    (method === "GET" ? AbortSignal.timeout(GET_TIMEOUT_MS) : undefined);
   let response: Response;
   try {
     response = await fetch(`${API_ROOT}${path}`, {
@@ -374,12 +385,7 @@ async function requestEnvelope<Data>(
       headers,
     });
   } catch (error) {
-    if (signal?.aborted && !init.signal)
-      throw new ApiError(
-        "Chưa nhận được phản hồi. Hãy kiểm tra trạng thái trước khi thử lại.",
-        "REQUEST_TIMEOUT",
-        408,
-      );
+    if (signal?.aborted && !init.signal) throw requestTimeoutError();
     throw error;
   }
   const refreshable =
@@ -407,8 +413,9 @@ export async function request<Data>(
 
 async function requestPaginated<Data>(
   path: string,
+  init?: RequestInit,
 ): Promise<Omit<SuccessEnvelope<Data>, "meta"> & { meta: ListResponseMeta }> {
-  return requestEnvelope<Data>(path) as Promise<
+  return requestEnvelope<Data>(path, init) as Promise<
     Omit<SuccessEnvelope<Data>, "meta"> & { meta: ListResponseMeta }
   >;
 }
@@ -422,10 +429,15 @@ function requestCommunityPage<Data>(
   >;
 }
 
-async function requestBlob(path: string, allowRefresh = true): Promise<Blob> {
+async function requestBlob(
+  path: string,
+  allowRefresh = true,
+  signal?: AbortSignal,
+): Promise<Blob> {
   const response = await fetch(`${API_ROOT}${path}`, {
     credentials: "include",
     cache: "no-store",
+    signal,
   });
   if (
     response.status === 401 &&
@@ -434,7 +446,7 @@ async function requestBlob(path: string, allowRefresh = true): Promise<Blob> {
   ) {
     try {
       await refreshSession();
-      return requestBlob(path, false);
+      return requestBlob(path, false, signal);
     } catch {
       // Preserve the export endpoint's authentication failure.
     }
@@ -479,10 +491,10 @@ export const authApi = {
       method: "POST",
     });
   },
-  sendFirebaseVerificationEmail(idToken: string) {
+  sendFirebaseVerificationEmail(idToken: string, next?: string) {
     return request<{ message: string }>("/auth/firebase/verification-email", {
       method: "POST",
-      body: JSON.stringify({ idToken }),
+      body: JSON.stringify({ idToken, next }),
       signal: AbortSignal.timeout(12_000),
     });
   },
@@ -2962,9 +2974,11 @@ export const similarityApi = {
 };
 
 export const certificateApi = {
-  downloadPdf(certificateId: string) {
+  downloadPdf(certificateId: string, signal?: AbortSignal) {
     return requestBlob(
       `/certificates/${encodeURIComponent(certificateId)}/pdf`,
+      true,
+      signal,
     );
   },
   downloadVersionPdf(certificateId: string, versionNo: number) {
@@ -3163,6 +3177,31 @@ export const certificateVersionRequestApi = {
   },
 };
 
+// An explicit signal replaces the GET timeout in requestEnvelope.
+// Keep the deadline for catalog reads that can also be cancelled by navigation.
+async function readCatalog<T>(
+  signal: AbortSignal | undefined,
+  read: (init?: RequestInit) => Promise<T>,
+): Promise<T> {
+  if (!signal) return read();
+  // Strict Mode can detach the observer immediately and subscribe again.
+  // Skip the abandoned fetch before it reaches the network.
+  await Promise.resolve();
+  signal.throwIfAborted();
+  // A library refresh must recheck visibility even with a warm HTTP cache.
+  const init: RequestInit = { cache: "no-store" };
+  if (!AbortSignal.any) return read(init);
+  const timeout = AbortSignal.timeout(GET_TIMEOUT_MS);
+  const combined = AbortSignal.any([signal, timeout]);
+  try {
+    return await read({ ...init, signal: combined });
+  } catch (error) {
+    if (timeout.aborted && combined.reason === timeout.reason)
+      throw requestTimeoutError();
+    throw error;
+  }
+}
+
 export const publicApi = {
   autocomplete(query: string, signal?: AbortSignal) {
     const parameters = new URLSearchParams({ q: query });
@@ -3218,7 +3257,7 @@ export const publicApi = {
       `/public/assets/${encodeURIComponent(slug)}`,
     );
   },
-  works(filters: PublicCatalogFilters = {}) {
+  works(filters: PublicCatalogFilters = {}, signal?: AbortSignal) {
     const parameters = new URLSearchParams({
       page: String(filters.page ?? 1),
       pageSize: String(filters.pageSize ?? 12),
@@ -3243,18 +3282,27 @@ export const publicApi = {
           : filters.publishedTo,
       );
     }
-    return requestPaginated<PublicCatalogWork[]>(
-      `/public/works?${parameters.toString()}`,
+    return readCatalog(signal, (init) =>
+      requestPaginated<PublicCatalogWork[]>(
+        `/public/works?${parameters.toString()}`,
+        init,
+      ),
     );
   },
-  featuredWorks(limit = 6) {
-    return request<PublicCatalogWork[]>(
-      `/public/works/featured?limit=${limit}`,
+  featuredWorks(limit = 6, signal?: AbortSignal) {
+    return readCatalog(signal, (init) =>
+      request<PublicCatalogWork[]>(
+        `/public/works/featured?limit=${limit}`,
+        init,
+      ),
     );
   },
-  work(slug: string) {
-    return request<PublicWorkDetail>(
-      `/public/works/${encodeURIComponent(slug)}`,
+  work(slug: string, signal?: AbortSignal) {
+    return readCatalog(signal, (init) =>
+      request<PublicWorkDetail>(
+        `/public/works/${encodeURIComponent(slug)}`,
+        init,
+      ),
     );
   },
   recordView(slug: string) {
@@ -4410,9 +4458,10 @@ export const communityApi = {
       { method: "DELETE" },
     );
   },
-  createPost(input: CommunityPostInput) {
+  createPost(input: CommunityPostInput, creationKey?: string) {
     return request<CommunityPostWriteResult>("/community/posts", {
       method: "POST",
+      headers: creationKey ? { "Idempotency-Key": creationKey } : undefined,
       body: JSON.stringify(input),
     });
   },

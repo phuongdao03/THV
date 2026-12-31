@@ -9,11 +9,12 @@ import {
   UsersRound,
   X,
 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { ApiError, hrAdminLeaveApi, hrDepartmentApi } from "@/lib/api/client";
 import type { AdminLeaveRequest, LeaveRequestStatus } from "@/lib/api/types";
 import { HrReportDownload } from "@/components/hr/hr-report-download";
+import { HrPagination } from "./hr-pagination";
 import { WorkspacePageHeader } from "@/components/layout/workspace-page-header";
 
 const fieldClass =
@@ -62,6 +63,8 @@ function apiMessage(error: unknown) {
 
 export function AdminLeaveWorkspace() {
   const queryClient = useQueryClient();
+  const listRef = useRef<HTMLElement>(null);
+  const [page, setPage] = useState(1);
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
   const [departmentId, setDepartmentId] = useState("");
@@ -86,6 +89,7 @@ export function AdminLeaveWorkspace() {
       leaveStatus,
       startDateFrom,
       startDateTo,
+      page,
     ],
     queryFn: () =>
       hrAdminLeaveApi.list({
@@ -94,6 +98,7 @@ export function AdminLeaveWorkspace() {
         status: leaveStatus || undefined,
         startDateFrom: startDateFrom || undefined,
         startDateTo: startDateTo || undefined,
+        page,
         pageSize: 100,
       }),
   });
@@ -119,6 +124,7 @@ export function AdminLeaveWorkspace() {
       return;
     }
     setFilterError(null);
+    setPage(1);
     setSearch(searchDraft.trim());
   }
 
@@ -186,7 +192,10 @@ export function AdminLeaveWorkspace() {
           Phòng ban
           <select
             className={fieldClass}
-            onChange={(event) => setDepartmentId(event.target.value)}
+            onChange={(event) => {
+              setPage(1);
+              setDepartmentId(event.target.value);
+            }}
             value={departmentId}
           >
             <option value="">Tất cả phòng ban</option>
@@ -201,9 +210,10 @@ export function AdminLeaveWorkspace() {
           Trạng thái
           <select
             className={fieldClass}
-            onChange={(event) =>
-              setLeaveStatus(event.target.value as LeaveRequestStatus | "")
-            }
+            onChange={(event) => {
+              setPage(1);
+              setLeaveStatus(event.target.value as LeaveRequestStatus | "");
+            }}
             value={leaveStatus}
           >
             <option value="">Tất cả</option>
@@ -218,7 +228,10 @@ export function AdminLeaveWorkspace() {
           Từ ngày
           <input
             className={fieldClass}
-            onChange={(event) => setStartDateFrom(event.target.value)}
+            onChange={(event) => {
+              setPage(1);
+              setStartDateFrom(event.target.value);
+            }}
             type="date"
             value={startDateFrom}
           />
@@ -227,7 +240,10 @@ export function AdminLeaveWorkspace() {
           Đến ngày
           <input
             className={fieldClass}
-            onChange={(event) => setStartDateTo(event.target.value)}
+            onChange={(event) => {
+              setPage(1);
+              setStartDateTo(event.target.value);
+            }}
             type="date"
             value={startDateTo}
           />
@@ -278,8 +294,11 @@ export function AdminLeaveWorkspace() {
       ) : null}
 
       <section
+        ref={listRef}
+        tabIndex={0}
+        aria-busy={leaveRequests.isPending}
         aria-labelledby="leave-list-title"
-        className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white"
+        className="scroll-mt-24 overflow-x-auto rounded-2xl border border-neutral-200 bg-white"
       >
         <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-5 py-3">
           <h2
@@ -418,6 +437,14 @@ export function AdminLeaveWorkspace() {
             ))}
           </tbody>
         </table>
+        {leaveRequests.isSuccess ? (
+          <HrPagination
+            label="Chuyển trang đơn nghỉ"
+            listRef={listRef}
+            meta={leaveRequests.data.meta}
+            onPageChange={setPage}
+          />
+        ) : null}
       </section>
     </section>
   );

@@ -41,6 +41,125 @@ async function fits(page: Page) {
   }
 }
 
+test("public footer focus stays above the mobile navigation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/verify/demo-token");
+  await page.locator(".digital-certificate").waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const bar = page.locator(".site-mobile-navigation");
+  await expect(bar).toBeVisible();
+  const links = page.locator(".public-footer a:visible");
+  await bar.getByRole("link").last().focus();
+  const count = await links.count();
+  expect(count).toBeGreaterThan(0);
+  for (let i = 0; i < count; i++) {
+    await page.keyboard.press("Tab");
+    const link = links.nth(i);
+    await expect(link).toBeFocused();
+    await expect
+      .poll(async () => {
+        const target = await link.boundingBox();
+        const navigation = await bar.boundingBox();
+        return (
+          !!target &&
+          !!navigation &&
+          target.y >= 0 &&
+          target.y + target.height <= navigation.y
+        );
+      })
+      .toBe(true);
+  }
+});
+
+test("public navigation reserves the full bar and reflows the drawer at large text sizes", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/install");
+  await page.evaluate(() => document.fonts.ready);
+  const cdp = await context.newCDPSession(page);
+  const menu = page.locator(".public-header__menu");
+  const drawer = page.locator(".public-mobile-nav");
+  const bar = page.locator(".site-mobile-navigation");
+  for (const [width, height, side, bottom, percent] of [
+    [844, 390, 44, 21, 100],
+    [320, 640, 0, 34, 200],
+    [390, 844, 0, 34, 200],
+    [667, 375, 44, 21, 200],
+    [320, 640, 0, 0, 100],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 0, left: side, right: side, bottom },
+    });
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size + "%";
+    }, percent);
+    await fits(page);
+    const brand = await page
+      .locator(".public-header .brand-mark")
+      .boundingBox();
+    expect(brand!.x).toBeGreaterThanOrEqual(side);
+    const trigger = await menu.boundingBox();
+    expect(trigger!.x + trigger!.width).toBeLessThanOrEqual(width - side);
+    await expect
+      .poll(() =>
+        bar.evaluate((el) => {
+          const reserved = parseFloat(
+            getComputedStyle(el.closest(".public-shell")!).paddingBottom,
+          );
+          return Math.abs(reserved - el.getBoundingClientRect().height);
+        }),
+      )
+      .toBeLessThanOrEqual(1);
+    await menu.click();
+    await expect(drawer).toBeVisible();
+    await expect(
+      drawer.locator(".navigation-drawer-heading button"),
+    ).toBeFocused();
+    // The entry animation translates the drawer while focus is already inside.
+    await drawer.evaluate(async (el) => {
+      await Promise.all(
+        el.getAnimations().map((animation) => animation.finished),
+      );
+    });
+    const panel = await drawer.evaluate((el) => ({
+      overflow: el.scrollWidth - el.clientWidth,
+      closeRight: el.querySelector("button")!.getBoundingClientRect().right,
+      titleLeft: el.querySelector("h2")!.getBoundingClientRect().left,
+    }));
+    expect(panel.overflow).toBeLessThanOrEqual(1);
+    expect(panel.closeRight).toBeLessThanOrEqual(width - side);
+    expect(panel.titleLeft).toBeGreaterThanOrEqual(side);
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
+
+    if (percent === 200 && height < width) {
+      const firstFooterLink = page.locator(".public-footer a:visible").first();
+      await bar.getByRole("link").last().focus();
+      await page.keyboard.press("Tab");
+      await expect(firstFooterLink).toBeFocused();
+      await expect
+        .poll(
+          () =>
+            firstFooterLink.evaluate((link) => {
+              const rect = link.getBoundingClientRect();
+              return link.contains(
+                document.elementFromPoint(
+                  rect.x + rect.width / 2,
+                  rect.y + rect.height / 2,
+                ),
+              );
+            }),
+          { timeout: 3000 },
+        )
+        .toBe(true);
+    }
+  }
+});
+
 test("desktop navigation omits the redundant About menu", async ({
   page,
 }, info) => {
@@ -280,4 +399,95 @@ test("workspaces preserve applicant reviewer and administrator entry points", as
       await page.keyboard.press("Escape");
     }
   }
+});
+
+test("admin sidebar opens the selected page without preloading sibling routes", async ({
+  context,
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop-chrome");
+  await session(context, "super-admin");
+  const prefetched = new Set<string>();
+  page.on("request", (request) => {
+    if (request.headers()["next-router-prefetch"])
+      prefetched.add(new URL(request.url()).pathname);
+  });
+  await page.goto("/admin/dashboard");
+  const links = page.locator(
+    '.dashboard-sidebar a.dashboard-navigation__link[href^="/admin/"]:not([aria-current])',
+  );
+  await expect(links.first()).toBeVisible();
+  const paths = await links.evaluateAll((items) =>
+    items.map((a) => (a as HTMLAnchorElement).pathname),
+  );
+  expect(paths.length).toBeGreaterThan(1);
+  await links.first().focus();
+  expect(paths.slice(1).filter((path) => prefetched.has(path))).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname === paths[0]);
+});
+
+for (const member of [false, true]) {
+  test(`mobile submission opens the correct destination for ${member ? "applicant" : "guest"}`, async ({
+    page,
+    context,
+  }) => {
+    if (member) await session(context, "applicant");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const destination = "/dossiers/new";
+    let prefetches = 0;
+    page.on("request", (request) => {
+      if (
+        request.headers()["next-router-prefetch"] &&
+        new URL(request.url()).pathname === destination
+      )
+        prefetches++;
+    });
+    await page.goto("/verify/demo-token");
+    await expect(page.locator(".digital-certificate")).toBeVisible();
+    const submit = page
+      .getByRole("navigation", { name: "Điều hướng di động" })
+      .getByRole("link", { name: "Gửi hồ sơ" });
+    await expect(submit).toHaveAttribute("href", destination);
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL((url) =>
+      member
+        ? url.pathname === destination
+        : url.pathname === "/login" &&
+          url.searchParams.get("next") === destination,
+    );
+    if (member) {
+      await expect(page.locator(".dossier-create-form")).toBeVisible();
+    } else {
+      expect(prefetches).toBe(0);
+    }
+  });
+}
+
+test("mobile reviewer opens account on demand from the bottom bar", async ({
+  page,
+  context,
+}) => {
+  await session(context, "reviewer");
+  await page.setViewportSize({ width: 390, height: 844 });
+  let accountPrefetches = 0;
+  page.on("request", (request) => {
+    if (
+      request.headers()["next-router-prefetch"] &&
+      new URL(request.url()).pathname === "/account"
+    )
+      accountPrefetches++;
+  });
+  await page.goto("/workspace");
+  const account = page
+    .getByRole("navigation", { name: "Điều hướng công việc" })
+    .getByRole("link", { name: "Tài khoản", exact: true });
+  await expect(account).toHaveAttribute("href", "/account");
+  await expect(
+    page.getByRole("heading", { name: "Hồ sơ chờ thẩm định", exact: true }),
+  ).toBeVisible();
+  expect(accountPrefetches).toBe(0);
+  await account.click();
+  await expect(page).toHaveURL((url) => url.pathname === "/account");
 });

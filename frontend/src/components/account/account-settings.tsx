@@ -34,6 +34,8 @@ export function AccountSettings() {
   const profileQuery = useQuery({
     queryKey: ["profile"],
     queryFn: profileApi.get,
+    refetchOnWindowFocus: (query) =>
+      tab === "profile" && Boolean(query.state.data?.employment),
   });
   const organizationsQuery = useQuery({
     queryKey: ["organizations"],

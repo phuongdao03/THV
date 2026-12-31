@@ -80,7 +80,16 @@ def test_gateway_reads_certificate_from_anvil() -> None:
         address = manifest["certificateRegistry"]
         abi = json.loads(ABI_PATH.read_text(encoding="utf-8"))
         web3 = AsyncWeb3(AsyncHTTPProvider("http://127.0.0.1:8545"))
-        account = (await web3.eth.accounts)[0]
+        # Validate the opt-in fixture before requesting an unlocked account.
+        assert manifest["network"] == "local" and manifest["chainId"] == 31_337
+        assert await web3.eth.chain_id == 31_337, "Expected local chain 31337"
+        assert "anvil" in (await web3.client_version).lower(), "Expected Anvil"
+        assert await web3.eth.get_code(Web3.to_checksum_address(address)), (
+            "Missing local CertificateRegistry"
+        )
+        accounts = await web3.eth.accounts
+        assert accounts, "Anvil fixture requires an unlocked issuer"
+        account = accounts[0]
         contract = web3.eth.contract(
             address=Web3.to_checksum_address(address),
             abi=abi,
@@ -93,7 +102,8 @@ def test_gateway_reads_certificate_from_anvil() -> None:
             100,
             200,
         ).transact({"from": account})
-        await web3.eth.wait_for_transaction_receipt(transaction_hash)
+        receipt = await web3.eth.wait_for_transaction_receipt(transaction_hash)
+        assert receipt["status"] == 1
 
         gateway = BlockchainGateway(
             rpc_url="http://127.0.0.1:8545",
@@ -110,6 +120,35 @@ def test_gateway_reads_certificate_from_anvil() -> None:
         assert record.issued_at == 100
         assert not record.revoked
 
+        update_tx = await contract.functions.updateCertificate(
+            certificate_id,
+            Web3.keccak(text="dossier-v2"),
+            Web3.keccak(text="metadata-v2"),
+            2,
+        ).transact({"from": account})
+        assert (await web3.eth.wait_for_transaction_receipt(update_tx))["status"] == 1
+        current = await gateway.get_certificate(bytes(certificate_id))
+        assert current.version == 2
+        assert current.metadata_hash == Web3.keccak(text="metadata-v2")
+        assert await gateway.get_certificate_version(bytes(certificate_id), 1) == record
+        assert (
+            await gateway.get_certificate_version(bytes(certificate_id), 2) == current
+        )
+
+        reason = Web3.keccak(text="fixture-revocation")
+        revoke_tx = await contract.functions.revokeCertificate(
+            certificate_id, reason
+        ).transact({"from": account})
+        assert (await web3.eth.wait_for_transaction_receipt(revoke_tx))["status"] == 1
+        for snapshot in (record, current):
+            revoked = await gateway.get_certificate_version(
+                bytes(certificate_id), snapshot.version
+            )
+            assert revoked.revoked
+            assert revoked.revocation_reason_hash == reason
+            assert revoked.dossier_hash == snapshot.dossier_hash
+            assert revoked.metadata_hash == snapshot.metadata_hash
+
         evidence_key = Web3.keccak(text="gateway-document-evidence")
         commitment = Web3.keccak(text="gateway-document-commitment")
         evidence_tx = await contract.functions.anchorDocumentEvidence(
@@ -119,7 +158,7 @@ def test_gateway_reads_certificate_from_anvil() -> None:
             1,
             1_700_000_000,
         ).transact({"from": account})
-        await web3.eth.wait_for_transaction_receipt(evidence_tx)
+        assert (await web3.eth.wait_for_transaction_receipt(evidence_tx))["status"] == 1
         evidence = await gateway.get_document_evidence(bytes(evidence_key))
 
         assert evidence.commitment == bytes(commitment)

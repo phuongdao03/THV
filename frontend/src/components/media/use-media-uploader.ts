@@ -9,6 +9,7 @@ import type {
   MediaUploadCompletion,
 } from "@/lib/api/types";
 import {
+  MediaInspectionRejectedError,
   type MediaFileConstraints,
   createMediaUploadSessionId,
   uploadMedia,
@@ -23,6 +24,7 @@ export type UploadStatus =
   | "verifying"
   | "inspecting"
   | "complete"
+  | "rejected"
   | "failed";
 
 export interface UploadQueueItem {
@@ -338,10 +340,13 @@ export function useMediaUploader({
             current.filter((item) => item.id !== queued.id),
           );
         } catch (error) {
+          const rejected = error instanceof MediaInspectionRejectedError;
           updateItem(queued.id, {
             completion,
-            error: uploadErrorMessage(error, completion !== null),
-            status: "failed",
+            error: rejected
+              ? error.message
+              : uploadErrorMessage(error, completion !== null),
+            status: rejected ? "rejected" : "failed",
           });
         }
         activeAbortController.current = null;
@@ -356,7 +361,9 @@ export function useMediaUploader({
     [constraints, disabled, dossierId, items, onComplete, purpose, updateItem],
   );
 
-  const failedCount = items.filter((item) => item.status === "failed").length;
+  const failedCount = items.filter(
+    (item) => item.status === "failed" || item.status === "rejected",
+  ).length;
   const pendingCount = items.filter(
     (item) => item.status === "selected",
   ).length;

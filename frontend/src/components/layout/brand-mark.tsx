@@ -4,7 +4,7 @@ import Link from "next/link";
 type BrandMarkProps = {
   compact?: boolean;
   showCredit?: boolean;
-  variant?: "default" | "public-seal";
+  variant?: "default" | "public-seal" | "public-wordmark";
 };
 
 export function BrandMark({
@@ -20,17 +20,19 @@ export function BrandMark({
       href="/"
       prefetch={false}
     >
-      <Image
-        alt=""
-        aria-hidden="true"
-        className="brand-mark__official-logo"
-        height={256}
-        loading={!compact && !sealOnly ? "eager" : "lazy"}
-        priority={!compact && !sealOnly}
-        sizes="(max-width: 38rem) 56px, 76px"
-        src="/assets/brand/logo-tinh-hoa-viet.png"
-        width={256}
-      />
+      {variant !== "public-wordmark" ? (
+        <Image
+          alt=""
+          aria-hidden="true"
+          className="brand-mark__official-logo"
+          height={256}
+          loading={!compact && !sealOnly ? "eager" : "lazy"}
+          priority={!compact && !sealOnly}
+          sizes="(max-width: 38rem) 56px, 76px"
+          src="/assets/brand/logo-tinh-hoa-viet.png"
+          width={256}
+        />
+      ) : null}
       {!sealOnly ? (
         <Image
           alt=""

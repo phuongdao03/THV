@@ -183,6 +183,17 @@ test("mobile workspace drawer exposes complete navigation and restores focus", a
   const trigger = page.getByRole("button", {
     name: "Mở điều hướng workspace",
   });
+  const bell = page
+    .locator(".dashboard-context-header")
+    .getByRole("button", { name: /thông báo/i });
+  await expect(bell).toBeVisible();
+  const bellBox = await bell.boundingBox();
+  expect(bellBox).not.toBeNull();
+  await expect(trigger).toBeVisible();
+  expect(await trigger.boundingBox()).toMatchObject({
+    width: bellBox?.width,
+    height: bellBox?.height,
+  });
   await trigger.click();
 
   const drawer = page.getByRole("dialog", { name: "Điều hướng workspace" });
@@ -326,4 +337,61 @@ test("mobile workspace navigation stays compact, centered and touch friendly", a
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+});
+
+test("combined applicant and moderator opens assigned work with overdue items first", async ({
+  page,
+  context,
+}) => {
+  await authenticate(context, "e2e-access");
+  // The server resolves the initial session before browser route interception.
+  await context.addCookies([
+    {
+      name: "cns_e2e_persona",
+      value: "applicant-reviewer",
+      domain: "127.0.0.1",
+      path: "/",
+    },
+  ]);
+  let dossierReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/v1/dossiers") dossierReads++;
+  });
+  await page.route("**/api/v1/reviewer/assignments?*", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const [row] = body.data;
+    const data = ["2099-01-01", "2001-01-01", null].map((dueAt, i) => ({
+      ...row,
+      dossierTitle: ["Gần hạn", "Đã quá hạn", "Chưa đặt hạn"][i],
+      assignment: {
+        ...row.assignment,
+        status: "ASSIGNED",
+        id: "fixture-" + i,
+        dueAt,
+      },
+    }));
+    await route.fulfill({
+      response,
+      json: { ...body, data, meta: { ...body.meta, total: data.length } },
+    });
+  });
+  await page.goto("/workspace");
+  const primary = page.getByRole("link", {
+    name: "Mở danh sách hồ sơ chờ thẩm định",
+    exact: true,
+  });
+  await expect(primary).toHaveAttribute("href", "/reviews");
+  await expect(page.getByRole("link", { name: "Tạo hồ sơ mới" })).toHaveCount(
+    0,
+  );
+  await primary.click();
+  await expect(page).toHaveURL("/reviews");
+  const rows = page
+    .getByRole("region", { name: "Công việc cần xử lý" })
+    .getByRole("article");
+  await expect(rows).toHaveText([/Đã quá hạn/, /Gần hạn/, /Chưa đặt hạn/]);
+  await expect(rows.first().getByText("Trễ hạn")).toBeVisible();
+  expect(dossierReads).toBe(0);
+  await expectDocumentToFit(page, "Moderator assignment list", 1);
 });

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MembershipWorkspace } from "./membership-workspace";
 
 const api = vi.hoisted(() => ({
+  request: vi.fn(),
   chatAccess: vi.fn(),
   overview: vi.fn(),
   plans: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@/lib/api/client", () => ({
   membershipApi: api,
   profileApi: { get: async () => ({ displayName: "Nguyễn Phương" }) },
   walletApi: { summary: api.summary },
+  request: api.request,
   ApiError: class extends Error {},
 }));
 vi.mock("@/lib/auth/user-context", () => ({
@@ -55,6 +57,7 @@ function mount() {
 describe("membership purchase", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    api.request.mockResolvedValue({ vouchers: [] });
     session.user = {
       id: "member-1",
       email: "member@example.vn",
@@ -188,6 +191,67 @@ describe("membership purchase", () => {
       expect(api.overview).not.toHaveBeenCalled();
       expect(api.plans).not.toHaveBeenCalled();
       expect(api.myDiamondApplications).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["expired", "already used"])(
+    "blocks a cached voucher quote when it is %s",
+    async (reason) => {
+      const user = userEvent.setup();
+      api.summary.mockResolvedValue({ balanceMinor: 100_000 });
+      api.request.mockResolvedValue({
+        vouchers: [
+          {
+            voucherId: "voucher-1",
+            title: "Ưu đãi",
+            discountVnd: 10000,
+            payableVnd: 40000,
+          },
+        ],
+      });
+      const base = await api.quote();
+      api.quote.mockClear();
+      api.quote
+        .mockResolvedValueOnce(base)
+        .mockResolvedValueOnce({ ...base, amountDueMinor: 40_000 })
+        .mockResolvedValueOnce(base)
+        .mockRejectedValueOnce(new Error(reason));
+      mount();
+      await user.click(
+        await screen.findByRole("button", { name: "Đăng ký bằng ví" }),
+      );
+      const selector = await screen.findByLabelText("Chọn ưu đãi thanh toán");
+      await screen.findByRole("option", { name: /Ưu đãi/ });
+      await user.selectOptions(selector, "voucher-1");
+      await screen.findByText(/40\.000/, { selector: "strong" });
+      await user.selectOptions(selector, "");
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/40\.000/, { selector: "strong" }),
+        ).toBeNull(),
+      );
+      await user.selectOptions(selector, "voucher-1");
+      await screen.findByText(/Chưa thể tính báo giá/);
+      const confirm = screen.getByRole("button", {
+        name: "Thanh toán bằng ví",
+      });
+      expect(confirm).toHaveProperty("disabled", true);
+      await user.click(confirm);
+      expect(api.purchase).not.toHaveBeenCalled();
+      api.quote.mockResolvedValueOnce({ ...base, amountDueMinor: 45_000 });
+      await user.click(screen.getByRole("button", { name: "Thử lại báo giá" }));
+      await screen.findByText(/45\.000/, { selector: "strong" });
+      expect(confirm).toHaveProperty("disabled", false);
+      await user.click(confirm);
+      expect(api.purchase).toHaveBeenCalledWith(
+        "companion-plan",
+        expect.any(String),
+        {
+          expectedAmountMinor: 45000,
+          renewalOptIn: false,
+          voucherId: "voucher-1",
+        },
+      );
     },
   );
 

@@ -5,18 +5,9 @@ import { CertificateContentCorrection } from "@/components/admin/certificate-con
 import { CertificateContentDrafts } from "@/components/admin/certificate-content-drafts";
 import { PublicWorkEditor } from "@/components/admin/public-work-editor";
 import { CertificateArchiveWorkspace } from "@/components/certificates/certificate-archive-workspace";
-import { HistoricalDataManagerWorkspace } from "@/components/historical-nominations/historical-data-manager-workspace";
 import { useState } from "react";
 
-export function DataManagerContentWorkspace({
-  initialTab = "historical-records",
-}: {
-  initialTab?: "historical-records" | "public-content";
-}) {
-  if (initialTab === "historical-records") {
-    return <HistoricalDataManagerWorkspace />;
-  }
-
+export function DataManagerContentWorkspace() {
   return (
     <div className="space-y-6">
       <section aria-labelledby="public-content-heading" className="space-y-4">

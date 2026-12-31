@@ -194,16 +194,16 @@ describe("FiveTScorecard", () => {
     await user.click(
       screen.getByRole("radio", { name: "Tài liệu chứng minh: Cần bổ sung" }),
     );
-    await user.type(
-      screen.getByLabelText("Nhận định Tài liệu chứng minh"),
-      "Tài liệu cần bổ sung ngày phát hành để có thể đối chiếu.",
-    );
+    fireEvent.change(screen.getByLabelText("Nhận định Tài liệu chứng minh"), {
+      target: {
+        value: "Tài liệu cần bổ sung ngày phát hành để có thể đối chiếu.",
+      },
+    });
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Báo cáo" }));
-    await user.type(
-      screen.getByLabelText("Nội dung gửi người nộp"),
-      "Vui lòng bổ sung ngày phát hành của tài liệu.",
-    );
+    fireEvent.change(screen.getByLabelText("Nội dung gửi người nộp"), {
+      target: { value: "Vui lòng bổ sung ngày phát hành của tài liệu." },
+    });
 
     await user.click(
       screen.getByRole("button", {

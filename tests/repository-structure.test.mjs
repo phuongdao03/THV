@@ -1,7 +1,25 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
+
+test("frontend Docker context excludes local scratch and runtime directories", () => {
+  const rules = readFileSync("frontend/.dockerignore", "utf8").split(/\r?\n/);
+  for (const dir of [".tmp", ".codex-runtime", ".next.*", ".next_*"]) {
+    assert.ok(rules.includes(dir), `Exclude ${dir} from the frontend build`);
+  }
+});
 
 /** @param {string} path */
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -130,6 +148,262 @@ test("defines the required monorepo roots", () => {
   }
 });
 
+for (const dir of [".", "frontend", "contracts"]) {
+  test(`${dir} direct dependencies agree with the npm lockfile`, () => {
+    const manifest = readJson(`${dir}/package.json`);
+    const { packages } = readJson(`${dir}/package-lock.json`);
+    for (const group of ["dependencies", "devDependencies"]) {
+      const declared = manifest[group] ?? {};
+      assert.deepEqual(packages[""][group] ?? {}, declared, group);
+      for (const [name, spec] of Object.entries(declared)) {
+        const locked = packages[`node_modules/${name}`];
+        assert.ok(locked?.version, `Missing locked version for ${name}`);
+        if (/^\d+\.\d+\.\d+$/.test(spec)) {
+          assert.equal(locked.version, spec, name);
+        }
+      }
+    }
+  });
+}
+
+test("installed version check detects drift and missing scoped packages offline", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "thv-versions-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const check = () =>
+    spawnSync(
+      process.execPath,
+      [resolve("infrastructure/scripts/check-installed-versions.mjs")],
+      { cwd, encoding: "utf8" },
+    );
+  const name = "@example/tool";
+  const installed = "node_modules/@example/tool";
+  for (const dir of [".", "frontend", "contracts"]) {
+    mkdirSync(join(cwd, dir, installed), { recursive: true });
+    const alias = dir === "contracts";
+    const declarations = {
+      [dir === "frontend" ? "dependencies" : "devDependencies"]: {
+        [name]: alias ? "npm:other-tool@1.2.0" : "^1.0.0",
+      },
+    };
+    writeFileSync(join(cwd, dir, "package.json"), JSON.stringify(declarations));
+    writeFileSync(
+      join(cwd, dir, "package-lock.json"),
+      JSON.stringify({
+        packages: {
+          "": declarations,
+          [installed]: {
+            name: alias ? "other-tool" : undefined,
+            version: "1.2.0",
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(cwd, dir, installed, "package.json"),
+      JSON.stringify({ name: alias ? "other-tool" : name, version: "1.2.0" }),
+    );
+  }
+  const clean = check();
+  assert.equal(clean.status, 0, clean.stderr);
+  const tool = join(cwd, "frontend", installed, "package.json");
+  writeFileSync(tool, JSON.stringify({ name: "other-tool", version: "1.2.0" }));
+  const wrongName = check();
+  assert.equal(wrongName.status, 1);
+  assert.match(wrongName.stderr, /frontend.*@example\/tool.*name mismatch/);
+  writeFileSync(tool, JSON.stringify({ name, version: "1.2.0" }));
+  const manifest = join(cwd, "frontend/package.json");
+  const original = readFileSync(manifest);
+  writeFileSync(
+    manifest,
+    JSON.stringify({
+      dependencies: { [name]: "fixture-range", added: "1" },
+    }),
+  );
+  const stale = check();
+  assert.equal(stale.status, 1);
+  assert.match(stale.stderr, /frontend.*dependencies.*@example\/tool/);
+  assert.match(stale.stderr, /frontend.*dependencies.*added/);
+  assert.doesNotMatch(stale.stderr, /fixture-range/);
+  rmSync(manifest);
+  const absent = check();
+  assert.equal(absent.status, 1);
+  assert.match(absent.stderr, /frontend.*missing package.json/);
+  writeFileSync(manifest, original);
+  writeFileSync(
+    join(cwd, "frontend", installed, "package.json"),
+    JSON.stringify({ name, version: "1.1.0" }),
+  );
+  rmSync(join(cwd, "contracts", installed, "package.json"));
+  const drift = check();
+  assert.equal(drift.status, 1);
+  assert.match(drift.stderr, /frontend.*@example\/tool.*1\.2\.0.*1\.1\.0/);
+  assert.match(drift.stderr, /contracts.*@example\/tool.*missing/);
+  rmSync(join(cwd, "package-lock.json"));
+  const missingLock = check();
+  assert.equal(missingLock.status, 1);
+  assert.match(missingLock.stderr, /missing lockfile/);
+});
+
+for (const target of ["win32-x64", "linuxmusl-x64"]) {
+  test(`standalone checks Sharp binaries against the build install on ${target}`, (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), "thv-sharp-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const check = () =>
+      spawnSync(
+        process.execPath,
+        [
+          resolve("infrastructure/scripts/check-installed-versions.mjs"),
+          "--standalone",
+          "bundle",
+          "--sharp-target",
+          target,
+        ],
+        { cwd, encoding: "utf8" },
+      );
+    const addon = `@img/sharp-${target}`;
+    const vips =
+      target === "win32-x64" ? addon : `@img/sharp-libvips-${target}`;
+    const packages = { "": {} };
+    for (const name of new Set(["next", "sharp", addon, vips])) {
+      const key = "node_modules/" + name;
+      packages[key] = { version: "1.0.0" };
+      for (const root of ["frontend", "bundle"]) {
+        const dir = join(cwd, root, key);
+        mkdirSync(join(dir, "lib"), { recursive: true });
+        const exports =
+          name === addon ? { "./sharp.node": "./index.cjs" } : undefined;
+        writeFileSync(
+          join(dir, "package.json"),
+          JSON.stringify({ name, version: "1.0.0", exports }),
+        );
+      }
+    }
+    writeFileSync(join(cwd, "frontend/package.json"), "{}");
+    writeFileSync(
+      join(cwd, "frontend/package-lock.json"),
+      JSON.stringify({ packages }),
+    );
+    const lib = join(
+      "node_modules",
+      vips,
+      "lib",
+      target === "win32-x64" ? "libvips-42.dll" : "libvips-cpp.so.8.18.7",
+    );
+    for (const root of ["frontend", "bundle"]) {
+      writeFileSync(
+        join(cwd, root, "node_modules", addon, "index.cjs"),
+        "throw new Error('never execute')",
+      );
+      writeFileSync(
+        join(cwd, root, "node_modules", addon, "lib", "sharp.node"),
+        "addon",
+      );
+    }
+    assert.notEqual(check().status, 0, "incomplete reference");
+    writeFileSync(join(cwd, "frontend", lib), "correct");
+    const missing = check();
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /missing or different binary/);
+    writeFileSync(join(cwd, "bundle", lib), "changed");
+    assert.equal(check().status, 1);
+    writeFileSync(join(cwd, "bundle", lib), "correct");
+    const clean = check();
+    assert.equal(clean.status, 0, clean.stderr);
+    assert.match(clean.stdout, /2 Sharp binaries match/);
+    const loader = join(cwd, "bundle/node_modules", addon, "index.cjs");
+    writeFileSync(loader, "changed");
+    assert.equal(check().status, 1, "changed loader");
+    rmSync(loader);
+    const missingLoader = check();
+    assert.equal(missingLoader.status, 1);
+    assert.match(missingLoader.stderr, /Sharp loader/);
+    writeFileSync(loader, "throw new Error('never execute')");
+    writeFileSync(
+      join(cwd, "frontend/node_modules", addon, "package.json"),
+      JSON.stringify({ name: addon, version: "2.0.0" }),
+    );
+    const mismatch = check();
+    assert.equal(mismatch.status, 1);
+    assert.match(mismatch.stderr, /mismatched Sharp reference/);
+  });
+}
+
+test("standalone check compares shipped packages at their exact lock paths", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "thv-standalone-check-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const check = (bundle = "bundle") =>
+    spawnSync(
+      process.execPath,
+      [
+        resolve("infrastructure/scripts/check-installed-versions.mjs"),
+        "--standalone",
+        bundle,
+      ],
+      { cwd, encoding: "utf8" },
+    );
+  const next = "node_modules/next";
+  const nested = next + "/node_modules/@example/adapter";
+  mkdirSync(join(cwd, "frontend"));
+  const manifest = join(cwd, "frontend/package.json");
+  const declarations = { dependencies: { next: "1.0.0" } };
+  writeFileSync(manifest, JSON.stringify(declarations));
+  writeFileSync(
+    join(cwd, "frontend/package-lock.json"),
+    JSON.stringify({
+      packages: {
+        "": declarations,
+        [next]: { version: "1.0.0" },
+        [nested]: { version: "2.0.0" },
+        "node_modules/@example/adapter": { version: "3.0.0" },
+      },
+    }),
+  );
+  const ship = (key, name, version) => {
+    const dir = join(cwd, "bundle", key);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version }));
+  };
+  ship(next, "next", "1.0.0");
+  ship(nested, "@example/adapter", "2.0.0");
+  const clean = check();
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, /2\/2/);
+  writeFileSync(
+    manifest,
+    JSON.stringify({ devDependencies: { next: "1.0.0" } }),
+  );
+  const moved = check();
+  assert.equal(moved.status, 1);
+  assert.match(moved.stderr, /dependencies.*next/);
+  assert.match(moved.stderr, /devDependencies.*next/);
+  writeFileSync(manifest, JSON.stringify(declarations));
+  rmSync(join(cwd, "bundle", nested, "package.json"));
+  const missing = check();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /adapter.*missing package metadata/);
+  ship(nested, "@example/adapter", "3.0.0");
+  ship("node_modules/extra", "extra", "1.0.0");
+  const drift = check();
+  assert.equal(drift.status, 1);
+  assert.match(drift.stderr, /next\/node_modules\/@example\/adapter.*version/);
+  assert.match(drift.stderr, /extra.*lock/);
+  ship(next, "different", "1.0.0");
+  writeFileSync(
+    join(cwd, "bundle", nested, "package.json"),
+    "invalid-metadata",
+  );
+  const bad = check();
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /next.*name/);
+  assert.match(bad.stderr, /adapter.*metadata/);
+  assert.doesNotMatch(bad.stderr, /invalid-metadata/);
+  const empty = mkdtempSync(join(cwd, "empty-"));
+  mkdirSync(join(empty, "node_modules"));
+  const noRuntime = check(empty);
+  assert.equal(noRuntime.status, 1);
+  assert.match(noRuntime.stderr, /missing standalone runtime/);
+});
+
 test("pins the root JavaScript toolchain and exposes quality scripts", () => {
   const packageJson = readJson("package.json");
 
@@ -195,12 +469,79 @@ test("pins a redacted full-history secret scan with a synthetic canary", () => {
   assert.match(scanner, /gitleaks[^\n]*git|\"\$\{scanner_image\}\" git/);
   assert.match(scanner, /--redact/);
   assert.match(scanner, /synthetic canary/i);
+  assert.match(scanner, /--exit-code 42\s*\\\s*\/fixture/);
+  assert.match(scanner, /canary_status\}" -ne 42 \]\]/);
   assert.match(scanner, /\[\[ -f "\$\{repository_root\}\/\$\{path\}" \]\]/);
   assert.match(scanner, /MSYS_NO_PATHCONV=1 docker run/);
   assert.match(scanner, /cygpath -w/);
   assert.match(config, /useDefault\s*=\s*true/);
   assert.match(config, /google-oauth-client-secret-json/);
 });
+
+test(
+  "Gitleaks distinguishes synthetic findings from scanner errors",
+  {
+    skip:
+      !process.env.GITLEAKS_BIN &&
+      "Set GITLEAKS_BIN to the pinned local executable",
+  },
+  (t) => {
+    const binary = resolve(process.env.GITLEAKS_BIN);
+    const config = resolve(".gitleaks.toml");
+    const cwd = mkdtempSync(join(tmpdir(), "thv-gitleaks-"));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const version = execFileSync(binary, ["version"], {
+      cwd,
+      encoding: "utf8",
+    }).trim();
+    assert.equal(version, "8.30.1");
+
+    const value = ["synthetic-canary-not-real-", "0123456789abcdef"].join("");
+    function scan(name, data, expected, rule, configFile = config) {
+      const dir = mkdtempSync(join(cwd, "fixture-"));
+      writeFileSync(join(dir, name), JSON.stringify(data));
+      const result = spawnSync(
+        binary,
+        [
+          "dir",
+          "--config",
+          configFile,
+          "--redact",
+          "--no-banner",
+          "--exit-code",
+          "42",
+          "--report-format",
+          "json",
+          "--report-path",
+          "-",
+          dir,
+        ],
+        { cwd, encoding: "utf8", timeout: 15000 },
+      );
+      assert.ifError(result.error);
+      assert.equal(result.status, expected, name);
+      assert.ok(
+        !result.stdout.includes(value) && !result.stderr.includes(value),
+      );
+      if (rule) {
+        const findings = JSON.parse(result.stdout);
+        assert.ok(
+          findings.some(({ RuleID }) => RuleID === rule),
+          rule,
+        );
+      }
+    }
+    scan("clean.json", {}, 0);
+    scan(
+      "canary.json",
+      { client_secret: value },
+      42,
+      "google-oauth-client-secret-json",
+    );
+    scan("service-account-demo.json", {}, 42, "provider-credential-json-file");
+    scan("error.json", {}, 1, null, join(cwd, "missing.toml"));
+  },
+);
 
 test("production runtime is THVProofRegistry-only", () => {
   const archivedBackend = new Set(

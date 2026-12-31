@@ -25,6 +25,7 @@ from app.modules.public.media_service import (
 from app.modules.public.models import (
     DerivativeStatus,
     PublicationStatus,
+    PublicWorkMedia,
     PublicWorkVisibility,
 )
 from app.modules.public.retained_video_cache import retained_video_cache
@@ -35,6 +36,29 @@ from app.modules.public.video_poster import (
 )
 
 VIDEO_RANGE_CHUNK_BYTES = 2 * 1024 * 1024
+
+
+def _redirect_source(
+    relation: PublicWorkMedia,
+    asset: MediaAsset,
+    *,
+    poster: bool,
+    poster_time_ms: int | None,
+) -> tuple[object, ...]:
+    """Snapshot redirect inputs before the final ORM refresh mutates them."""
+    provider = (asset.cloudinary_public_id, asset.resource_type)
+    if poster:
+        return (
+            *provider,
+            relation.derivative_status,
+            relation.derivative_url,
+            relation.duration_ms or asset.duration_ms,
+            relation.poster_time_ms if poster_time_ms is None else poster_time_ms,
+            relation.poster_ready if poster_time_ms is None else None,
+        )
+    if asset.mime_type.startswith("video/"):
+        return (*provider, relation.video_max_width, relation.video_quality_profile)
+    return provider
 
 
 def content_response(
@@ -98,12 +122,64 @@ class PublicMediaDeliveryService:
         cover_zoom: int | None = None,
         cover_width: int = 1280,
     ) -> Response:
+        relation, asset = await self._authorized_media(
+            work_id, relation_id, principal, cover=cover, poster=poster
+        )
+        # Refreshing a session can mutate the original ORM objects in place.
+        source = (asset.id, asset.sha256, asset.mime_type, asset.encryption_status)
+        response = await self._prepare_response(
+            relation_id,
+            relation,
+            asset,
+            byte_range,
+            poster=poster,
+            poster_time_ms=poster_time_ms,
+            cover=cover,
+            cover_x=cover_x,
+            cover_y=cover_y,
+            cover_zoom=cover_zoom,
+            cover_width=cover_width,
+        )
+        redirect = (
+            _redirect_source(
+                relation, asset, poster=poster, poster_time_ms=poster_time_ms
+            )
+            if isinstance(response, RedirectResponse)
+            else None
+        )
+        current_relation, current = await self._authorized_media(
+            work_id, relation_id, principal, cover=cover, poster=poster, refresh=True
+        )
+        if source != (
+            current.id,
+            current.sha256,
+            current.mime_type,
+            current.encryption_status,
+        ):
+            raise PublicWorkNotFoundError()
+        if redirect is not None and redirect != _redirect_source(
+            current_relation, current, poster=poster, poster_time_ms=poster_time_ms
+        ):
+            raise PublicWorkNotFoundError()
+        return response
+
+    async def _authorized_media(
+        self,
+        work_id: UUID,
+        relation_id: UUID,
+        principal: AuthPrincipal | None,
+        *,
+        cover: bool,
+        poster: bool,
+        refresh: bool = False,
+    ) -> tuple[PublicWorkMedia, MediaAsset]:
         repository = PublicMediaRepository(self.session)
-        stored_poster: bytes | None = None
         async with self.session.begin():
-            joined = await repository.get_relation_with_asset(relation_id)
+            joined = await repository.get_relation_with_asset(
+                relation_id, refresh=refresh
+            )
             context = await PublicWorkRepository(self.session).get_publication_context(
-                work_id
+                work_id, refresh=refresh
             )
             if joined is None or context is None:
                 raise PublicWorkNotFoundError()
@@ -169,19 +245,40 @@ class PublicMediaDeliveryService:
                 if principal is None:
                     raise PublicWorkNotFoundError()
                 PublicMediaService._require_admin(principal)
-            if (
-                poster
-                and poster_time_ms is None
-                and asset.mime_type.startswith("video/")
-                and relation.poster_ready
-            ):
-                stored_poster = await repository.get_poster_jpeg(relation_id)
+            return relation, asset
+
+    async def _prepare_response(
+        self,
+        relation_id: UUID,
+        relation: PublicWorkMedia,
+        asset: MediaAsset,
+        byte_range: str | None,
+        *,
+        poster: bool,
+        poster_time_ms: int | None,
+        cover: bool,
+        cover_x: int | None,
+        cover_y: int | None,
+        cover_zoom: int | None,
+        cover_width: int,
+    ) -> Response:
+        stored_poster: bytes | None = None
+        if (
+            poster
+            and poster_time_ms is None
+            and asset.mime_type.startswith("video/")
+            and relation.poster_ready
+        ):
+            async with self.session.begin():
+                stored_poster = await PublicMediaRepository(
+                    self.session
+                ).get_poster_jpeg(relation_id)
         if stored_poster is not None:
             return Response(
                 stored_poster,
                 media_type="image/jpeg",
                 headers={
-                    "Cache-Control": "private, max-age=300",
+                    "Cache-Control": "private, no-store",
                     "X-Content-Type-Options": "nosniff",
                 },
             )
@@ -239,7 +336,7 @@ class PublicMediaDeliveryService:
                 return RedirectResponse(
                     derivative_frame,
                     status_code=307,
-                    headers={"Cache-Control": "private, max-age=300"},
+                    headers={"Cache-Control": "private, no-store"},
                 )
         if asset.encryption_status is not MediaEncryptionStatus.ENCRYPTED:
             formats = {

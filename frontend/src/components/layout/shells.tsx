@@ -3,19 +3,13 @@
 import {
   BadgeCheck,
   BookOpen,
-  FilePlus2,
-  Bell,
   ClipboardCheck,
-  Database,
-  House,
   LogIn,
   Menu,
   Mail,
   MapPin,
   Music2,
   Phone,
-  PanelLeftClose,
-  PanelLeftOpen,
   UserPlus,
   UserRound,
   UsersRound,
@@ -30,7 +24,6 @@ import { type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { PwaInstallButton } from "@/components/pwa/pwa-install-button";
 import { LogoutButton } from "@/components/auth/logout-button";
-import { VoucherSummaryBanner } from "@/components/vouchers/voucher-summary-banner";
 import { DisplayNameSetupNotice } from "@/components/account/display-name-setup-notice";
 import {
   CommunityRoleBadge,
@@ -47,139 +40,22 @@ import { safeLocalDestination } from "@/lib/auth/safe-destination";
 import { useAuthStatus, useAuthUser } from "@/lib/auth/user-context";
 
 import { BrandMark } from "./brand-mark";
-import { DashboardContextHeader } from "./dashboard-context-header";
-import { DashboardNavigation } from "./dashboard-navigation";
 import { navigationGroups, activeNavigationHref } from "./navigation-config";
 import { useNavigationOverlay } from "./use-navigation-overlay";
 import { useNavigationAnchor } from "./use-navigation-anchor";
 import { NavigationSearch } from "./navigation-search";
 import { NavigationBreadcrumb } from "./navigation-breadcrumb";
-import { isPreviewRelease, isPreviewRestrictedPath } from "@/lib/release-mode";
+import { isPreviewRelease } from "@/lib/release-mode";
+import {
+  SiteMobileNavigation,
+  publicNavPrefetch,
+} from "./site-mobile-navigation";
 import "./navigation.css";
 
 const publicLinks = navigationGroups.flatMap((group) => group.items);
 const desktopLinks = publicLinks.filter((item) =>
   ["/", "/works", "/community", "/process", "/verify"].includes(item.href),
 );
-
-function isWorkspacePath(pathname: string) {
-  return [
-    "/vouchers",
-    "/workspace",
-    "/dashboard",
-    "/account",
-    "/activity",
-    "/attendance",
-    "/blockchain",
-    "/certificates",
-    "/dossiers",
-    "/data-manager",
-    "/help",
-    "/leave",
-    "/notifications",
-    "/overtime",
-    "/payments",
-    "/wallet",
-    "/membership",
-    "/advertising",
-    "/reviews",
-    "/work-allocations",
-    "/admin",
-  ].some((path) => pathname === path || pathname.startsWith(`${path}/`));
-}
-
-function SiteMobileNavigation({
-  pathname,
-  personalHref,
-  canSubmit,
-  reviewer = false,
-  dataManager = false,
-}: {
-  pathname: string;
-  personalHref: string;
-  canSubmit: boolean;
-  reviewer?: boolean;
-  dataManager?: boolean;
-}) {
-  const submission = pathname === "/dossiers/new";
-  const items = (
-    dataManager
-      ? [
-          { href: "/data-manager", label: "Dữ liệu", icon: Database },
-          { href: "/notifications", label: "Thông báo", icon: Bell },
-          { href: "/account", label: "Tài khoản", icon: UserRound },
-          { href: "/works", label: "Thư viện", icon: BookOpen },
-        ]
-      : reviewer
-        ? [
-            { href: "/reviews", label: "Thẩm định", icon: ClipboardCheck },
-            { href: "/work-allocations", label: "Công việc", icon: BookOpen },
-            { href: "/works", label: "Thư viện", icon: BookOpen },
-            { href: "/notifications", label: "Thông báo", icon: Bell },
-            { href: "/account", label: "Tài khoản", icon: UserRound },
-          ]
-        : [
-            { href: "/", label: "Trang chủ", icon: House },
-            { href: "/works", label: "Khám phá", icon: BookOpen },
-            ...(canSubmit && !isPreviewRelease()
-              ? [
-                  {
-                    href: "/dossiers/new",
-                    label: "Gửi hồ sơ",
-                    icon: FilePlus2,
-                  },
-                ]
-              : []),
-            { href: "/community", label: "Cộng đồng", icon: UsersRound },
-            { href: personalHref, label: "Cá nhân", icon: UserRound },
-          ]
-  ).filter(
-    (item) => !isPreviewRelease() || !isPreviewRestrictedPath(item.href),
-  );
-  const activeHref =
-    reviewer || dataManager
-      ? activeNavigationHref(
-          pathname,
-          items.map((item) => item.href),
-        )
-      : undefined;
-  return (
-    <nav
-      aria-label={
-        dataManager
-          ? "Điều hướng dữ liệu"
-          : reviewer
-            ? "Điều hướng công việc"
-            : "Điều hướng di động"
-      }
-      className="site-mobile-navigation"
-      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
-    >
-      {items.map(({ href, label, icon: Icon }) => {
-        const active =
-          reviewer || dataManager
-            ? href === activeHref
-            : label === "Cá nhân"
-              ? isWorkspacePath(pathname) &&
-                !(submission && canSubmit && !isPreviewRelease())
-              : href === "/"
-                ? pathname === "/"
-                : pathname === href || pathname.startsWith(`${href}/`);
-        return (
-          <Link
-            aria-current={active ? "page" : undefined}
-            className="site-mobile-navigation__item"
-            href={href}
-            key={href}
-          >
-            <Icon aria-hidden="true" className="site-mobile-navigation__icon" />
-            <span>{label}</span>
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
 
 export function PublicShell({ children }: PropsWithChildren) {
   const pathname = usePathname();
@@ -315,7 +191,7 @@ export function PublicShell({ children }: PropsWithChildren) {
         Chuyển đến nội dung chính
       </a>
       <header className="public-header" ref={headerRef}>
-        <BrandMark />
+        <BrandMark variant="public-wordmark" />
         <nav className="public-nav" aria-label="Điều hướng chính">
           {desktopLinks.map((item) => {
             const active = item.href === activePublicHref;
@@ -325,6 +201,7 @@ export function PublicShell({ children }: PropsWithChildren) {
                 className="public-nav__link"
                 key={item.href}
                 href={item.href}
+                prefetch={publicNavPrefetch(pathname, item.href)}
               >
                 {item.label}
               </Link>
@@ -335,7 +212,9 @@ export function PublicShell({ children }: PropsWithChildren) {
           <NavigationSearch
             identity={`${authStatus}:${activeUser?.id ?? ""}`}
           />
-          <PwaInstallButton />
+          <PwaInstallButton
+            prefetch={publicNavPrefetch(pathname, "/install")}
+          />
           <ThemeToggle />
           {activeUser ? (
             <details className="public-user-menu">
@@ -397,6 +276,7 @@ export function PublicShell({ children }: PropsWithChildren) {
               <Link
                 className="public-header__auth-link public-header__login"
                 href={loginHref}
+                prefetch={publicNavPrefetch(pathname, loginHref)}
               >
                 <LogIn aria-hidden="true" />
                 <span>Đăng nhập</span>
@@ -404,6 +284,7 @@ export function PublicShell({ children }: PropsWithChildren) {
               <Link
                 className="public-header__auth-link public-header__register"
                 href={registerHref}
+                prefetch={publicNavPrefetch(pathname, registerHref)}
               >
                 <UserPlus aria-hidden="true" />
                 <span>Đăng ký</span>
@@ -623,6 +504,7 @@ export function PublicShell({ children }: PropsWithChildren) {
         pathname={pathname}
         personalHref={activeUser ? workspaceHref : "/login?next=%2Fworkspace"}
         canSubmit={canSubmit}
+        guest={authStatus === "unauthenticated"}
         reviewer={Boolean(
           activeUser?.roles.includes("MODERATOR") && !isDataManager,
         )}
@@ -759,187 +641,6 @@ export function PublicShell({ children }: PropsWithChildren) {
           </div>
         </div>
       </footer>
-    </div>
-  );
-}
-
-export function AuthShell({ children }: PropsWithChildren) {
-  return (
-    <div className="auth-shell">
-      <header className="auth-header">
-        <div className="auth-header__identity">
-          <BrandMark />
-        </div>
-        <ThemeToggle />
-      </header>
-      <main id="main-content" aria-label="Khu vực tài khoản">
-        {children}
-      </main>
-      <footer className="auth-footer">
-        <nav aria-label="Liên kết cuối trang">
-          <Link href="/policies">Điều khoản sử dụng</Link>
-          <Link href="/policies#privacy">Chính sách quyền riêng tư</Link>
-        </nav>
-        <span className="developer-credit">
-          Đơn vị phát triển · Trung tâm An ninh Công nghệ số - CNS
-        </span>
-      </footer>
-    </div>
-  );
-}
-
-export function DashboardShell({ children }: PropsWithChildren) {
-  const pathname = usePathname();
-  const adminArea = pathname.startsWith("/admin");
-  const user = useAuthUser();
-  const roles = user?.roles ?? [];
-  const [navigationOpen, setNavigationOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const navigationButtonRef = useRef<HTMLButtonElement>(null);
-  const navigationPanelRef = useRef<HTMLDivElement>(null);
-  const navigationReturnFocusRef = useRef<HTMLElement | null>(null);
-
-  function openNavigation(trigger: HTMLElement | null) {
-    navigationReturnFocusRef.current = trigger;
-    setNavigationOpen(true);
-  }
-
-  function closeNavigation({ restoreFocus = true } = {}) {
-    setNavigationOpen(false);
-    if (restoreFocus) {
-      window.requestAnimationFrame(() =>
-        navigationReturnFocusRef.current?.focus(),
-      );
-    }
-  }
-
-  useNavigationOverlay(
-    navigationOpen,
-    navigationPanelRef,
-    (restoreFocus = true) => closeNavigation({ restoreFocus }),
-    `${user?.id ?? ""}:${roles.join(",")}:${user?.permissions?.join(",") ?? ""}`,
-  );
-
-  return (
-    <div
-      className={[
-        adminArea
-          ? "dashboard-shell dashboard-shell--admin"
-          : "dashboard-shell dashboard-shell--workspace",
-        sidebarCollapsed ? "dashboard-shell--collapsed" : "",
-      ].join(" ")}
-    >
-      <aside className="dashboard-sidebar">
-        <div className="dashboard-sidebar__header">
-          <BrandMark compact />
-          <button
-            aria-label={
-              sidebarCollapsed
-                ? "Mở rộng thanh điều hướng"
-                : "Thu gọn thanh điều hướng"
-            }
-            aria-expanded={!sidebarCollapsed}
-            className="dashboard-sidebar__toggle"
-            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
-            title={
-              sidebarCollapsed
-                ? "Mở rộng thanh điều hướng"
-                : "Thu gọn thanh điều hướng"
-            }
-            type="button"
-          >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen aria-hidden="true" size={20} />
-            ) : (
-              <PanelLeftClose aria-hidden="true" size={20} />
-            )}
-          </button>
-        </div>
-        <DashboardNavigation
-          area={adminArea ? "admin" : "workspace"}
-          roles={roles}
-          showQuickNavigation={false}
-        />
-      </aside>
-      <div className="dashboard-shell__content">
-        <DashboardContextHeader
-          navigationButtonRef={navigationButtonRef}
-          navigationOpen={navigationOpen}
-          onOpenNavigation={() => openNavigation(navigationButtonRef.current)}
-          user={user}
-        />
-        {!adminArea &&
-          ["/workspace", "/dashboard"].includes(pathname) &&
-          user &&
-          isCustomerAccount(user) && <VoucherSummaryBanner userId={user.id} />}
-        <DisplayNameSetupNotice />
-        <main className="dashboard-main" id="main-content">
-          <NavigationBreadcrumb />
-          <div className="dashboard-page-stage" key={pathname}>
-            {children}
-          </div>
-        </main>
-      </div>
-      {!adminArea ? (
-        <SiteMobileNavigation
-          pathname={pathname}
-          personalHref={resolveDefaultWorkspace(roles, user?.permissions ?? [])}
-          canSubmit={roles.includes("USER") && !roles.includes("DATA_MANAGER")}
-          reviewer={
-            roles.includes("MODERATOR") && !roles.includes("DATA_MANAGER")
-          }
-          dataManager={roles.includes("DATA_MANAGER")}
-        />
-      ) : null}
-      {navigationOpen ? (
-        <div className="dashboard-workspace-drawer">
-          <button
-            aria-label={`Đóng điều hướng ${adminArea ? "quản trị" : "workspace"}`}
-            className="dashboard-workspace-drawer__backdrop"
-            onClick={() => closeNavigation()}
-            type="button"
-          />
-          <div
-            aria-label={
-              adminArea ? "Điều hướng quản trị" : "Điều hướng workspace"
-            }
-            aria-modal="true"
-            className="dashboard-workspace-drawer__panel"
-            id="dashboard-workspace-navigation"
-            ref={navigationPanelRef}
-            role="dialog"
-          >
-            <div className="dashboard-workspace-drawer__header">
-              <div>
-                <p>Đề cử Tinh Hoa Việt</p>
-                <h2>{adminArea ? "Khu vực quản trị" : "Không gian cá nhân"}</h2>
-              </div>
-              <button
-                aria-label={`Đóng điều hướng ${adminArea ? "quản trị" : "workspace"}`}
-                onClick={() => closeNavigation()}
-                type="button"
-              >
-                <X
-                  aria-hidden="true"
-                  focusable="false"
-                  size={20}
-                  strokeWidth={1.75}
-                />
-              </button>
-            </div>
-            <DashboardNavigation
-              area={adminArea ? "admin" : "workspace"}
-              onNavigate={() => closeNavigation({ restoreFocus: false })}
-              roles={roles}
-              showQuickNavigation={false}
-            />
-            <div className="dashboard-workspace-drawer__account">
-              <ThemeToggle />
-              <LogoutButton />
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -2,6 +2,12 @@
 :root {
   --mobile-navigation-inset: calc(4.25rem + env(safe-area-inset-bottom));
 }
+
+/* A pending scroll to Save must not move the editor away from a focused error. */
+html:has(#community-post-title) {
+  scroll-behavior: auto;
+}
+
 .navigation-icon-button {
   display: inline-grid;
   place-items: center;
@@ -185,13 +191,26 @@
 }
 
 @media (max-width: 63.99rem) {
+  /* Leave room for the fixed bar and focus ring when tabbing through the footer. */
+  html:has(.public-shell .site-mobile-navigation) {
+    scroll-padding-top: calc(72px + env(safe-area-inset-top));
+    scroll-padding-bottom: calc(var(--mobile-navigation-inset) + 0.75rem);
+  }
+
   .public-shell .public-header {
     min-height: calc(64px + env(safe-area-inset-top));
-    padding: max(6px, env(safe-area-inset-top)) 12px 6px;
+    padding: max(6px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right)) 6px
+      max(12px, env(safe-area-inset-left));
     gap: 8px;
   }
   .public-shell .public-header .brand-mark {
     min-width: 0;
+  }
+  /* Keep the sticky header clear of keyboard targets at large text sizes. */
+  .public-shell .public-header .brand-mark__wordmark-image {
+    max-width: min(100%, 144px);
+    height: auto;
   }
   .public-shell .public-header .brand-mark__official-logo {
     width: 44px;
@@ -221,8 +240,12 @@
     width: min(100%, 400px);
     height: 100dvh;
     max-height: 100dvh;
-    padding: max(16px, env(safe-area-inset-top)) 16px
-      max(24px, env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr);
+    padding: max(16px, env(safe-area-inset-top))
+      max(16px, env(safe-area-inset-right))
+      max(24px, env(safe-area-inset-bottom))
+      max(16px, env(safe-area-inset-left));
+    overflow-wrap: anywhere;
     border-radius: 20px 0 0 20px;
   }
   .public-mobile-nav .navigation-drawer-heading {
@@ -231,8 +254,36 @@
     z-index: 2;
     background: var(--theme-surface);
   }
-  .public-mobile-nav__link {
-    min-height: 44px;
+  .public-mobile-nav .public-mobile-nav__section,
+  .public-mobile-nav .public-mobile-nav__account-links {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .public-mobile-nav .public-mobile-nav__link {
+    grid-template-columns: min(2rem, 32px) minmax(0, 1fr) min(1rem, 16px);
+    gap: min(0.7rem, 12px);
+    min-height: max(44px, 3rem);
+  }
+  .public-mobile-nav .public-mobile-nav__icon {
+    width: min(2rem, 32px);
+    height: min(2rem, 32px);
+    padding: min(0.48rem, 8px);
+  }
+  .public-mobile-nav .public-mobile-nav__account {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+  .public-mobile-nav .public-mobile-nav__theme {
+    flex-wrap: wrap;
+  }
+  .public-shell .public-footer__partners {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  }
+  .public-shell .public-footer__partner p,
+  .public-shell .public-footer__bottom {
+    overflow-wrap: anywhere;
+  }
+  .public-shell .public-footer__bottom nav {
+    min-width: 0;
+    max-width: 100%;
   }
   .site-mobile-navigation {
     position: fixed;
@@ -242,10 +293,12 @@
     left: 0;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.125rem;
-    padding: 0.35rem max(0.35rem, env(safe-area-inset-right))
-      calc(0.35rem + env(safe-area-inset-bottom))
-      max(0.35rem, env(safe-area-inset-left));
+    --bar-padding: min(0.35rem, 6px);
+    gap: min(0.125rem, 2px);
+    padding: var(--bar-padding)
+      max(var(--bar-padding), env(safe-area-inset-right))
+      calc(var(--bar-padding) + env(safe-area-inset-bottom))
+      max(var(--bar-padding), env(safe-area-inset-left));
     border-top: 1px solid var(--theme-border);
     background: var(--theme-surface);
     box-shadow: 0 -0.5rem 1.75rem
@@ -255,12 +308,12 @@
   .site-mobile-navigation__item {
     display: flex;
     min-width: 0;
-    min-height: 3.5rem;
+    min-height: clamp(44px, 3.5rem, 56px);
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.2rem;
-    padding: 0.25rem 0.125rem;
+    gap: min(0.2rem, 4px);
+    padding: min(0.25rem, 4px) min(0.125rem, 2px);
     border: 0;
     border-radius: 0.65rem;
     background: transparent;
@@ -289,8 +342,8 @@
   }
 
   .site-mobile-navigation__icon {
-    width: 1.2rem;
-    height: 1.2rem;
+    width: min(1.2rem, 20px);
+    height: min(1.2rem, 20px);
     flex: 0 0 auto;
     stroke-width: 1.8;
   }

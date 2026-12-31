@@ -18,7 +18,7 @@ describe("HomePage", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Suy tôn trí tuệ. Lưu truyền di sản.",
+        name: /^Tinh Hoa Việt$/i,
       }),
     ).toBeDefined();
     const hero = document.querySelector(".registry-hero");
@@ -58,13 +58,33 @@ describe("HomePage", () => {
     expect(screen.queryByText("Khởi tạo hồ sơ")).toBeNull();
   });
 
+  it("uses a single catalog search and genuine subject links without pilot records", () => {
+    render(<HomePage />);
+    const hero = document.getElementById("gioi-thieu")!;
+    const forms = hero.querySelectorAll("form");
+    expect(forms).toHaveLength(1);
+    expect(forms.item(0).getAttribute("action")).toBe("/works");
+    expect(
+      forms.item(0).querySelector('input[type="search"][name="query"]'),
+    ).not.toBeNull();
+    const topics = [
+      ...hero.querySelectorAll<HTMLAnchorElement>('a[href^="/works?"]'),
+    ];
+    expect(
+      topics.map((a) => new URL(a.href).searchParams.get("query")),
+    ).toEqual(["dệt", "gốm", "áo dài"]);
+    expect(topics.every((a) => a.querySelector("img"))).toBe(true);
+    expect(hero.querySelector('[href*="pilot="]')).toBeNull();
+    expect(hero.textContent).toContain("Suy tôn trí tuệ. Lưu truyền di sản.");
+  });
+
   it("presents the premium evidence registry and primary public actions", () => {
     render(<HomePage />);
 
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "Suy tôn trí tuệ. Lưu truyền di sản.",
+        name: /^Tinh Hoa Việt$/i,
       }),
     ).toBeDefined();
     const hero = document.querySelector(".registry-hero");

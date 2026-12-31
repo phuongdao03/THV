@@ -1,11 +1,19 @@
 import { expect, test } from "@playwright/test";
+import { expectAuthNavigation } from "./auth-navigation";
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`login voucher can be claimed and remains saved after reload (${colorScheme})`, async ({
+// Username login also runs against standalone builds without the dev Firebase shim.
+for (const [colorScheme, method] of [
+  ["light", "email"],
+  ["dark", "email"],
+  ["light", "username"],
+  ["dark", "username"],
+] as const) {
+  const suffix = method === "username" ? " via username" : "";
+  test(`login voucher can be claimed and remains saved after reload (${colorScheme})${suffix}`, async ({
     page,
   }, testInfo) => {
     await page.emulateMedia({ colorScheme });
-    let claimed = false;
+    let claims = 0;
     const offer = {
       id: "50e981db-3cc9-478b-859e-315f582f5145",
       title: "Tinh Hoa Việt gửi tặng bạn 200.000đ!",
@@ -17,23 +25,26 @@ for (const colorScheme of ["light", "dark"] as const) {
       amountVnd: 200000,
       validityDays: 60,
     };
+    const claimedAt = Date.now();
     const saved = {
       ...offer,
       id: "saved-voucher",
       campaignId: offer.id,
-      claimedAt: "2026-10-29T00:00:00Z",
-      expiresAt: "2026-12-28T00:00:00Z",
+      claimedAt: new Date(claimedAt).toISOString(),
+      expiresAt: new Date(
+        claimedAt + offer.validityDays * 86_400_000,
+      ).toISOString(),
       expired: false,
     };
     await page.route("**/api/v1/vouchers/**", async (route) => {
       const url = new URL(route.request().url());
       let data: unknown = null;
-      if (url.pathname.endsWith("/offer")) data = claimed ? null : offer;
-      if (url.pathname.endsWith("/mine")) data = claimed ? [saved] : [];
+      if (url.pathname.endsWith("/offer")) data = claims ? null : offer;
+      if (url.pathname.endsWith("/mine")) data = claims ? [saved] : [];
       if (url.pathname.endsWith("/claim")) {
         expect(route.request().method()).toBe("POST");
         expect(route.request().headers()["x-csrf-token"]).toBe("e2e-csrf");
-        claimed = true;
+        claims += 1;
         data = saved;
       }
       await route.fulfill({
@@ -43,12 +54,17 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.goto("/login?accountType=INDIVIDUAL_APPLICANT");
     await page
       .getByRole("textbox", { name: /^Email/ })
-      .fill("applicant@tinhhoaviet.org.vn");
+      .fill(
+        method === "username" ? "owner_thv" : "applicant@tinhhoaviet.org.vn",
+      );
     await page
       .getByLabel("Mật khẩu", { exact: true })
       .fill("correct horse battery staple");
-    await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-    await expect(page).toHaveURL(/\/workspace$/, { timeout: 60_000 });
+    await expectAuthNavigation(
+      page.getByRole("button", { name: "Đăng nhập", exact: true }),
+      method === "username" ? "username-login" : "firebase/exchange",
+      60_000,
+    );
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
     const image = dialog.getByRole("img");
@@ -86,5 +102,6 @@ for (const colorScheme of ["light", "dark"] as const) {
     await page.reload();
     await expect(page.getByText(offer.title, { exact: true })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(claims).toBe(1);
   });
 }

@@ -129,15 +129,9 @@ export function WalletWithdrawalWorkspace({
   });
   const [amount, setAmount] = useState("");
   const [bankAccountId, setBankAccountId] = useState("");
-  const [requestError, setRequestError] = useState(false);
   const [reviewAccountId, setReviewAccountId] = useState("");
   const amountId = useId();
   const selectionName = useId();
-  const lastRequest = useRef<{
-    accountId: string;
-    amount: number;
-    key: string;
-  } | null>(null);
   const sending = useRef(false);
   const enabledAccounts = (accounts.data ?? []).filter((item) => item.isActive);
   const selectedAccount =
@@ -175,11 +169,6 @@ export function WalletWithdrawalWorkspace({
       accounts.isSuccess,
   );
 
-  function updateAmount(value: string) {
-    setAmount(value);
-    if (value !== amount) lastRequest.current = null;
-    setRequestError(false);
-  }
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["wallet", "withdrawals", userId] }),
@@ -194,23 +183,30 @@ export function WalletWithdrawalWorkspace({
     }: {
       accountId: string;
       amount: number;
+      userId: string;
       requestId: string;
     }) => withdrawalApi.create(accountId, amount, requestId),
     onSuccess: async () => {
       setAmount("");
-      setRequestError(false);
       setReviewAccountId("");
-      lastRequest.current = null;
       await refresh();
     },
     onError: () => {
-      setRequestError(true);
       setReviewAccountId("");
     },
     onSettled: () => {
       sending.current = false;
     },
   });
+  // Editing the form must not discard the key for an unconfirmed request.
+  const previous = create.isError ? create.variables : undefined;
+  const retry =
+    previous &&
+    previous.userId === userId &&
+    previous.accountId === selectedAccountId &&
+    previous.amount === amountMinor
+      ? previous
+      : undefined;
   const cancel = useMutation({
     mutationFn: withdrawalApi.cancel,
     onSuccess: refresh,
@@ -350,7 +346,7 @@ export function WalletWithdrawalWorkspace({
                     const next = input.value
                       .replace(/\./g, "")
                       .replace(/^0+(?=\d)/, "");
-                    updateAmount(next);
+                    setAmount(next);
                     window.requestAnimationFrame(() => {
                       if (document.activeElement !== input) return;
                       const caret = caretAfterDigitCount(
@@ -400,7 +396,7 @@ export function WalletWithdrawalWorkspace({
                       className="min-h-11 rounded-full aria-pressed:border-current aria-pressed:bg-[var(--theme-elevated)]"
                       disabled={create.isPending}
                       key={suggestion}
-                      onClick={() => updateAmount(String(suggestion))}
+                      onClick={() => setAmount(String(suggestion))}
                       type="button"
                       variant="outline"
                     >
@@ -441,8 +437,6 @@ export function WalletWithdrawalWorkspace({
                         disabled: create.isPending,
                         onSelect: () => {
                           setBankAccountId(account.id);
-                          lastRequest.current = null;
-                          setRequestError(false);
                         },
                       }}
                     />
@@ -470,7 +464,7 @@ export function WalletWithdrawalWorkspace({
               Bạn cần xác minh danh tính và dùng tài khoản ngân hàng đủ điều
               kiện.
             </p>
-            {requestError ? (
+            {retry ? (
               <p
                 role="alert"
                 className="text-sm text-red-700 dark:text-red-300"
@@ -493,27 +487,18 @@ export function WalletWithdrawalWorkspace({
           }}
           onConfirm={() => {
             if (
+              !userId ||
               !canContinue ||
               reviewAccountId !== selectedAccountId ||
               sending.current
             )
               return;
             sending.current = true;
-            const previous = lastRequest.current;
-            const requestId =
-              previous?.accountId === reviewAccountId &&
-              previous.amount === amountMinor
-                ? previous.key
-                : requestKey();
-            lastRequest.current = {
-              accountId: reviewAccountId,
-              amount: amountMinor,
-              key: requestId,
-            };
             create.mutate({
+              userId,
               accountId: reviewAccountId,
               amount: amountMinor,
-              requestId,
+              requestId: retry?.requestId ?? requestKey(),
             });
           }}
           open={Boolean(reviewAccountId)}

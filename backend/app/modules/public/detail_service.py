@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -92,8 +92,8 @@ class PublicWorkDetailService:
             cached = await self._cache.get(cache_key)
             if cached is not None:
                 cached_detail = self._deserialize(cached, expected_version=work_version)
-                if cached_detail is not None:
-                    return cached_detail
+                if cached_detail is not None and cached_detail.id == work.id:
+                    return await self._recheck_visibility(cached_detail)
         async with self._session.begin():
             row = await self._repository.get_public_work_detail(work.id)
         if row is None or row.work.published_at is None or row.category.slug is None:
@@ -188,7 +188,29 @@ class PublicWorkDetailService:
         )
         if self._cache is not None:
             await self._cache.set(cache_key, self._serialize(detail, work_version))
-        return detail
+        return await self._recheck_visibility(detail)
+
+    async def _recheck_visibility(
+        self, detail: PublicWorkDetailView
+    ) -> PublicWorkDetailView | None:
+        # The work version does not cover the other cards in the cached page.
+        # Check the entire response after the last cache await, in one query.
+        async with self._session.begin():
+            visible = await self._repository.detail_visibility(
+                detail.id,
+                tuple(card.id for card in detail.related_works),
+                now=datetime.now(UTC),
+            )
+        visibility = visible.get(detail.id)
+        if visibility is None:
+            return None
+        return replace(
+            detail,
+            visibility=visibility,
+            related_works=tuple(
+                card for card in detail.related_works if card.id in visible
+            ),
+        )
 
     @classmethod
     def _serialize(cls, detail: PublicWorkDetailView, version: int) -> str:

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueries } from "@tanstack/react-query";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { DossierStatusBadge } from "@/components/dossiers/dossier-status";
 import { dossierApi } from "@/lib/api/client";
@@ -90,7 +90,7 @@ export function ApplicantTasks({ enabled = true }: { enabled?: boolean }) {
       <ul className="mt-3 divide-y divide-[var(--theme-border)]">
         {tasks.map((task) => (
           <li key={task.id}>
-            <Link
+            <IntentLink
               className="flex min-h-20 flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between"
               href={`/dossiers/${task.id}`}
             >
@@ -109,7 +109,7 @@ export function ApplicantTasks({ enabled = true }: { enabled?: boolean }) {
                 className="self-start sm:shrink-0"
                 status={task.status}
               />
-            </Link>
+            </IntentLink>
           </li>
         ))}
       </ul>

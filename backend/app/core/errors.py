@@ -117,20 +117,25 @@ async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    request_id = _request_id(request)
     logger.exception(
         "unhandled_error",
         extra={
             "error_code": "INTERNAL_SERVER_ERROR",
-            "request_id": _request_id(request),
+            "request_id": request_id,
+            "status_code": 500,
         },
         exc_info=exc,
     )
-    return _error_response(
+    # ServerErrorMiddleware handles unexpected failures outside the request middleware.
+    response = _error_response(
         request,
         status_code=500,
         code="INTERNAL_SERVER_ERROR",
         message="An unexpected error occurred.",
     )
+    response.headers["X-Request-ID"] = request_id
+    return response
 
 
 def install_exception_handlers(app: FastAPI) -> None:

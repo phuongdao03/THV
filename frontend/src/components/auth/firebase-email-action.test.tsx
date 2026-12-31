@@ -25,7 +25,11 @@ describe("FirebaseEmailAction", () => {
     mocks.applyActionCode.mockResolvedValue(undefined);
     render(
       <StrictMode>
-        <FirebaseEmailAction mode="verifyEmail" oobCode="valid-code" />
+        <FirebaseEmailAction
+          mode="verifyEmail"
+          oobCode="valid-code"
+          next="/community/mine?status=DRAFT&page=2"
+        />
       </StrictMode>,
     );
 
@@ -39,7 +43,32 @@ describe("FirebaseEmailAction", () => {
       mocks.auth,
       "valid-code",
     );
+    expect(
+      screen
+        .getByRole("link", { name: "Đến trang đăng nhập" })
+        .getAttribute("href"),
+    ).toBe("/login?next=%2Fcommunity%2Fmine%3Fstatus%3DDRAFT%26page%3D2");
     expect(mocks.auth.languageCode).toBe("vi");
+  });
+
+  it("keeps expired codes out of the login link and reports the error once", async () => {
+    mocks.applyActionCode.mockRejectedValueOnce(
+      new Error("auth/expired-action-code"),
+    );
+    render(
+      <StrictMode>
+        <FirebaseEmailAction mode="verifyEmail" oobCode="expired-fixture" />
+      </StrictMode>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "đã hết hạn",
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Đến trang đăng nhập" })
+        .getAttribute("href"),
+    ).toBe("/login");
+    expect(mocks.applyActionCode).toHaveBeenCalledOnce();
   });
 
   it("does not apply an unknown or missing action code", () => {

@@ -1,0 +1,256 @@
+/* Keep the existing anchor and theme hooks while isolating the D04 layout. */
+.discovery:global(#gioi-thieu) {
+  background: var(--theme-bg) !important;
+  color: var(--theme-text);
+  font:
+    400 1rem/1.625 "Segoe UI Variable Text",
+    "Segoe UI",
+    var(--font-sans);
+  padding: 0;
+  min-height: 0;
+}
+.discovery:global(#gioi-thieu)::before {
+  display: none;
+}
+.content {
+  max-width: 1660px;
+  margin: auto;
+  padding: clamp(28px, 4vw, 64px) clamp(16px, 3.2vw, 58px) 0;
+  overflow-wrap: anywhere;
+}
+.discovery .content :is(h1, h2, h3) {
+  font-family: var(--font-serif);
+  font-weight: 550;
+  letter-spacing: -0.02em;
+  line-height: 1.22;
+  text-wrap: balance;
+  color: var(--theme-accent);
+  margin: 0;
+}
+.discovery:global(#gioi-thieu) h1 {
+  /* Match the single-line wordmark while Newsreader loads on narrow screens. */
+  font-family: "THV Newsreader", "Times New Roman", serif;
+  max-width: none;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--theme-accent) !important;
+  font-size: min(11.25vw, 11rem);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  margin: 0 0 0.14em;
+}
+.discovery .content h2 {
+  font-size: clamp(1.625rem, 3vw, 2.75rem);
+}
+.content svg {
+  flex-shrink: 0;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 604px;
+  margin: auto;
+  padding: 10px 12px 10px 22px;
+  border: 1px solid var(--theme-border);
+  border-radius: 12px;
+  background: var(--theme-surface);
+}
+.content .search input {
+  min-width: 0;
+  flex: 1;
+  height: 46px;
+  font-size: 16px;
+  color: var(--theme-text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--theme-muted);
+  border-radius: 0;
+}
+.search input::placeholder {
+  color: var(--theme-muted);
+  opacity: 1;
+}
+.search button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  background: var(--theme-accent);
+  color: var(--theme-accent-contrast);
+  cursor: pointer;
+}
+.search input:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 2px;
+}
+.actions,
+.row,
+.documents,
+.about,
+.features h3 {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.discovery .actions {
+  justify-content: center;
+  flex-wrap: wrap;
+  max-width: none;
+  min-height: 46px;
+  gap: 4px 24px;
+  margin: 10px auto clamp(16px, 2vw, 32px);
+}
+.discovery .actions nav {
+  display: contents;
+}
+.discovery .actions a,
+.row a,
+.documents a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  gap: 6px;
+  text-align: center;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--theme-accent);
+}
+.discovery .actions a:hover,
+.row a:hover,
+.documents a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.row {
+  border-top: 1px solid var(--theme-border);
+  justify-content: space-between;
+  padding: 22px 0 16px;
+}
+.row a {
+  flex-shrink: 0;
+}
+.features {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  --space: 20px;
+}
+.features a:first-child {
+  grid-area: 1/2;
+  padding-inline: var(--space);
+  border-inline: 1px solid var(--theme-border);
+}
+.features a:nth-child(2) {
+  grid-area: 1/1;
+  padding-right: var(--space);
+}
+.features a:last-child {
+  padding-left: var(--space);
+}
+.cover {
+  position: relative;
+  aspect-ratio: 4/5;
+  overflow: hidden;
+  background: var(--theme-surface);
+}
+.features a:first-child .cover {
+  aspect-ratio: 1.67;
+}
+.cover img {
+  object-fit: cover;
+}
+.features a:first-child img {
+  object-position: 50% 40%;
+}
+.discovery .features h3 {
+  margin-top: 16px;
+  font-size: clamp(1.4375rem, 2vw, 2rem);
+  justify-content: space-between;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .cover img {
+    transition: transform 0.22s ease-out;
+  }
+  .features a:hover img {
+    transform: scale(1.03);
+  }
+}
+.about {
+  flex-direction: column;
+  max-width: 960px;
+  margin: clamp(32px, 5vw, 80px) auto 0;
+  padding-block: 32px;
+  border-top: 1px solid var(--theme-border);
+}
+.about > div {
+  min-width: 0;
+}
+.discovery .about figure,
+.discovery .about figure > span {
+  flex: none;
+  width: 80px;
+  height: auto;
+  aspect-ratio: 1;
+  min-height: 0;
+  margin: 0;
+}
+.discovery .about p {
+  margin: 12px 0 0;
+  font-size: 1rem;
+  line-height: 1.625;
+}
+.documents {
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-top: 8px;
+}
+@media (max-width: 900px) {
+  .features {
+    --space: 12px;
+  }
+}
+@media (max-width: 680px) {
+  .discovery:global(#gioi-thieu) h1 {
+    font-size: 11.75vw;
+    margin-bottom: 16px;
+  }
+  .search {
+    padding: 6px 6px 6px 12px;
+    gap: 8px;
+  }
+  .search > svg {
+    display: none;
+  }
+  .discovery .actions {
+    gap: 0 20px;
+  }
+  .discovery .actions a,
+  .row a {
+    font-size: 0.9375rem;
+    gap: 4px;
+  }
+  .actions a > svg {
+    display: none;
+  }
+  .row {
+    padding: 16px 0;
+    gap: 8px;
+  }
+  .discovery .row h2 {
+    font-size: clamp(1.35rem, 6vw, 1.8rem);
+  }
+  .features {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .features a:nth-child(n) {
+    grid-area: auto;
+    padding: 0;
+    border: 0;
+  }
+  .features .cover,
+  .features a:first-child .cover {
+    aspect-ratio: 1.26;
+  }
+}

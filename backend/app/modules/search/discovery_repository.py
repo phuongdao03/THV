@@ -4,9 +4,10 @@ from math import ceil
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.blockchain.models import Certificate, CertificateStatus
 from app.modules.dossiers.models import Category, Dossier
@@ -226,28 +227,58 @@ class SearchDiscoveryRepository:
             .values(is_suppressed=suppressed)
         )
 
+    @staticmethod
+    def _related_visibility(now: datetime) -> ColumnElement[bool]:
+        return and_(
+            ~exists(
+                select(1).where(
+                    Dossier.id == PublicWork.dossier_id,
+                    Dossier.is_test.is_(True),
+                )
+            ),
+            PublicWork.publication_status == PublicationStatus.PUBLISHED,
+            PublicWork.visibility == PublicWorkVisibility.PUBLIC,
+            PublicWork.deleted_at.is_(None),
+            PublicWork.published_at <= now,
+            ~exists(
+                select(1).where(
+                    Certificate.id == PublicWork.certificate_id,
+                    Certificate.status == CertificateStatus.REVOKED,
+                )
+            ),
+        )
+
+    async def visible_related(
+        self, slug: str, rows: tuple[RelatedWork, ...]
+    ) -> tuple[RelatedWork, ...]:
+        # The source and its candidates must be checked in the same snapshot.
+        candidates = and_(
+            PublicWork.id.in_([row.id for row in rows]),
+            Category.is_active.is_(True),
+            Category.slug.is_not(None),
+        )
+        statement = (
+            select(PublicWork.id, PublicWork.slug)
+            .outerjoin(Category, Category.id == PublicWork.category_id)
+            .where(
+                self._related_visibility(datetime.now(UTC)),
+                or_(PublicWork.slug == slug, candidates),
+            )
+        )
+        current = dict((await self._session.execute(statement)).tuples().all())
+        if slug not in current.values():
+            return ()
+        return tuple(
+            row for row in rows if current.get(row.id) == row.slug and row.slug != slug
+        )
+
     async def related(
         self, *, slug: str, limit: int, now: datetime
     ) -> tuple[RelatedWork, ...]:
         source = await self._session.scalar(
             select(PublicWork).where(
                 PublicWork.slug == slug,
-                ~exists(
-                    select(1).where(
-                        Dossier.id == PublicWork.dossier_id,
-                        Dossier.is_test.is_(True),
-                    )
-                ),
-                PublicWork.publication_status == PublicationStatus.PUBLISHED,
-                PublicWork.visibility == PublicWorkVisibility.PUBLIC,
-                PublicWork.deleted_at.is_(None),
-                PublicWork.published_at <= now,
-                ~exists(
-                    select(1).where(
-                        Certificate.id == PublicWork.certificate_id,
-                        Certificate.status == CertificateStatus.REVOKED,
-                    )
-                ),
+                self._related_visibility(now),
             )
         )
         if source is None:
@@ -270,24 +301,8 @@ class SearchDiscoveryRepository:
                         .join(Category, Category.id == PublicWork.category_id)
                         .where(
                             PublicWork.id != source.id,
-                            ~exists(
-                                select(1).where(
-                                    Dossier.id == PublicWork.dossier_id,
-                                    Dossier.is_test.is_(True),
-                                )
-                            ),
-                            PublicWork.publication_status
-                            == PublicationStatus.PUBLISHED,
-                            PublicWork.visibility == PublicWorkVisibility.PUBLIC,
-                            PublicWork.deleted_at.is_(None),
-                            PublicWork.published_at <= now,
+                            self._related_visibility(now),
                             Category.is_active.is_(True),
-                            ~exists(
-                                select(1).where(
-                                    Certificate.id == PublicWork.certificate_id,
-                                    Certificate.status == CertificateStatus.REVOKED,
-                                )
-                            ),
                         )
                         .order_by(PublicWork.published_at.desc(), PublicWork.id)
                         .limit(max(limit * 10, 40))

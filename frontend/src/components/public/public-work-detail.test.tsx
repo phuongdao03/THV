@@ -1,5 +1,5 @@
 import {
-  focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -110,7 +110,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -194,6 +195,61 @@ describe("PublicWorkDetailPage", () => {
     expect(screen.getByText("Video chào mừng Tinh hoa Việt")).toBeDefined();
   });
 
+  it("mounts audio only when selected and releases it when returning to video", async () => {
+    const user = userEvent.setup();
+    const common = {
+      caption: null,
+      altText: null,
+      width: null,
+      height: null,
+      durationMs: 5000,
+      isThumbnail: false,
+      posterUrl: null,
+      controlsPreset: "FULL",
+      fitMode: "CONTAIN",
+      autoplay: false,
+      loop: false,
+      muted: false,
+    } as const;
+    const mixed: PublicWorkDetail = {
+      ...detail,
+      media: [
+        {
+          ...common,
+          id: "clip",
+          kind: "VIDEO",
+          sortOrder: 0,
+          url: "/clip.mp4",
+          streamingUrl: "/clip.m3u8",
+          mimeType: "video/mp4",
+        },
+        {
+          ...common,
+          id: "voice",
+          kind: "AUDIO",
+          sortOrder: 1,
+          url: "/voice.mp3",
+          streamingUrl: null,
+          mimeType: "audio/mpeg",
+        },
+      ],
+    };
+    vi.mocked(publicApi.work).mockResolvedValue(mixed);
+    const { container } = render(
+      <PublicWorkDetailPage initialDetail={mixed} slug={detail.slug} />,
+      { wrapper },
+    );
+    expect(container.querySelector("audio")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Xem nội dung 2" }));
+    const audio = container.querySelector("audio");
+    expect(audio?.controls).toBe(true);
+    expect(audio?.getAttribute("src")).toBe("/voice.mp3");
+    expect(container.querySelector("video")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Xem nội dung 1" }));
+    expect(audio?.isConnected).toBe(false);
+    expect(container.querySelector("video")?.getAttribute("src")).toBeNull();
+  });
+
   it("keeps image loading feedback visible until the selected image loads", () => {
     const imageDetail: PublicWorkDetail = {
       ...detail,
@@ -243,6 +299,22 @@ describe("PublicWorkDetailPage", () => {
     expect(screen.getByText("Trạng thái bằng xác lập")).toBeTruthy();
   });
 
+  it("does not fetch or link a certificate that is not public", async () => {
+    const unpublished = { ...detail, certificate: null, proof: null };
+    vi.mocked(publicApi.work).mockResolvedValue(unpublished);
+    render(
+      <PublicWorkDetailPage initialDetail={unpublished} slug={detail.slug} />,
+      { wrapper },
+    );
+    expect(
+      await screen.findByText("Chưa có chứng nhận được phép công bố."),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Xem và kiểm tra bằng xác lập" }),
+    ).toBeNull();
+    expect(publicApi.verifyNumber).not.toHaveBeenCalled();
+  });
+
   it("links a published nomination to its public certificate", () => {
     render(<PublicWorkDetailPage initialDetail={detail} slug={detail.slug} />, {
       wrapper,
@@ -270,6 +342,56 @@ describe("PublicWorkDetailPage", () => {
     expect(container.querySelector("script")).toBeNull();
   });
 
+  it("rejects late reads and rechecks the proof without recording another view", async () => {
+    const old = Promise.withResolvers<PublicWorkDetail>();
+    const fresh = Promise.withResolvers<PublicWorkDetail>();
+    vi.mocked(publicApi.work)
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(fresh.promise);
+    render(<PublicWorkDetailPage initialDetail={detail} slug={detail.slug} />, {
+      wrapper,
+    });
+    await waitFor(() => expect(publicApi.work).toHaveBeenCalledTimes(1));
+    fireEvent(window, new Event("offline"));
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(screen.getByText(/Chưa có kết nối/)).toBeTruthy();
+    expect(document.title).not.toContain(detail.title);
+    fireEvent(window, new Event("online"));
+    await waitFor(() => expect(publicApi.work).toHaveBeenCalledTimes(2));
+    old.resolve(detail);
+    await old.promise;
+    expect(screen.queryByRole("article")).toBeNull();
+    fresh.resolve({ ...detail, title: "Nội dung cập nhật" });
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Nội dung cập nhật",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText(detail.title)).toBeNull();
+    expect(publicApi.recordView).toHaveBeenCalledTimes(1);
+    expect(publicApi.verifyNumber).toHaveBeenCalledTimes(2);
+    expect(document.title).toContain("Nội dung cập nhật");
+  });
+
+  it("keeps the previous work out of an error and retry", async () => {
+    render(<PublicWorkDetailPage initialDetail={detail} slug={detail.slug} />, {
+      wrapper,
+    });
+    await waitFor(() => expect(publicApi.work).toHaveBeenCalledTimes(1));
+    vi.mocked(publicApi.work).mockRejectedValueOnce(new Error("network"));
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(screen.queryByRole("article")).toBeNull();
+    fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(await screen.findByText("Chưa thể tải tác phẩm")).toBeTruthy();
+    expect(screen.queryByText(detail.title)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Thử lại/ }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: detail.title }),
+    ).toBeTruthy();
+    expect(publicApi.recordView).toHaveBeenCalledTimes(1);
+  });
+
   it("replaces stale content when the work becomes suspended", async () => {
     render(<PublicWorkDetailPage initialDetail={detail} slug={detail.slug} />, {
       wrapper,
@@ -278,11 +400,19 @@ describe("PublicWorkDetailPage", () => {
     vi.mocked(publicApi.work).mockRejectedValue(
       new ApiError("Not found", "PUBLIC_WORK_NOT_FOUND", 404),
     );
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
+    fireEvent.click(screen.getByRole("button", { name: "Báo cáo" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    const visibility = vi.spyOn(document, "hidden", "get");
+    visibility.mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    expect(screen.queryByText(detail.title)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    visibility.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
     expect(
       await screen.findByText("Tác phẩm không còn công khai"),
     ).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       screen
         .getByRole("status", { name: "Tác phẩm không còn công khai" })
@@ -335,7 +465,12 @@ describe("PublicWorkDetailPage", () => {
       screen.getByLabelText(/Email liên hệ/),
       "reporter@example.test",
     );
-    await user.click(screen.getByRole("button", { name: "Gửi báo cáo" }));
+    fireEvent(window, new Event("offline"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent(window, new Event("online"));
+    await user.click(
+      await screen.findByRole("button", { name: "Gửi báo cáo" }),
+    );
     await waitFor(() =>
       expect(publicApi.reportWork).toHaveBeenCalledWith(detail.id, {
         reason: "INCORRECT_INFORMATION",

@@ -198,7 +198,7 @@ export function LoginForm({
       }
       if (!credential.user.emailVerified) {
         try {
-          await deliverVerificationEmail(credential.user);
+          await deliverVerificationEmail(credential.user, next);
           setSubmitError(
             "Email chưa được xác minh. Chúng tôi đã gửi lại liên kết xác minh; hãy mở email rồi đăng nhập lại.",
           );

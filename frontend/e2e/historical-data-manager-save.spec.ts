@@ -551,3 +551,34 @@ test("confirms before browser back leaves a dirty historical record", async ({
   await page.getByRole("button", { name: "Bỏ thay đổi" }).click();
   await expect(page).toHaveURL(/\/data-manager\/?$/);
 });
+
+test("data manager announces a pending historical record list", async ({
+  context,
+  page,
+}) => {
+  const local = { domain: "127.0.0.1", path: "/" };
+  await context.addCookies([
+    { ...local, name: "cns_access", value: "e2e-access" },
+    { ...local, name: "cns_e2e_persona", value: "data-manager" },
+  ]);
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route(
+    /\/api\/v1\/historical-nominations(?:\?.*)?$/,
+    async (route) => {
+      await pending;
+      await route.continue();
+    },
+  );
+  try {
+    await page.goto("/data-manager");
+    await expect(
+      page.getByRole("status", { name: "Đang tải hồ sơ" }),
+    ).toHaveAttribute("aria-busy", "true");
+  } finally {
+    resume();
+  }
+  await expect(page.getByLabel("Đang tải hồ sơ")).toHaveCount(0);
+});

@@ -8,7 +8,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -369,6 +369,7 @@ export function HistoricalDataManagerWorkspace() {
         <div
           aria-busy="true"
           aria-label="Đang tải hồ sơ"
+          role="status"
           className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
         >
           {[0, 1, 2].map((item) => (
@@ -399,7 +400,7 @@ export function HistoricalDataManagerWorkspace() {
                 className="relative rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] p-4 transition-colors hover:bg-[color-mix(in_srgb,var(--theme-surface)_94%,var(--theme-border))]"
                 key={record.id}
               >
-                <Link
+                <IntentLink
                   className="block min-h-28 pr-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--theme-accent)]"
                   href={
                     "/data-manager/records/" + encodeURIComponent(record.id)
@@ -437,7 +438,7 @@ export function HistoricalDataManagerWorkspace() {
                       dateStyle: "medium",
                     }).format(new Date(record.updatedAt))}
                   </p>
-                </Link>
+                </IntentLink>
                 <details className="absolute right-3 top-3">
                   <summary
                     aria-label={
@@ -448,14 +449,14 @@ export function HistoricalDataManagerWorkspace() {
                     <MoreHorizontal aria-hidden className="size-4" />
                   </summary>
                   <div className="absolute right-0 z-10 mt-1 min-w-44 rounded-md border border-[var(--theme-border)] bg-[var(--theme-surface)] p-1 shadow-lg">
-                    <Link
+                    <IntentLink
                       className="block min-h-10 rounded px-3 py-2 text-sm hover:bg-[color-mix(in_srgb,var(--theme-surface)_94%,var(--theme-border))]"
                       href={
                         "/data-manager/records/" + encodeURIComponent(record.id)
                       }
                     >
                       Tiếp tục chỉnh sửa
-                    </Link>
+                    </IntentLink>
                     {canDelete ? (
                       <button
                         className="flex min-h-10 w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-red-700 hover:bg-[color-mix(in_srgb,var(--theme-surface)_94%,var(--theme-border))] dark:text-red-300"

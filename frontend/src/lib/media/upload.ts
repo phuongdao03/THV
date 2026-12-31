@@ -87,9 +87,7 @@ async function waitForInspection(
       return asset;
     }
     if (asset.status === "REJECTED") {
-      throw new Error(
-        "Tệp không vượt qua bước xác minh an toàn. Vui lòng chọn tệp khác.",
-      );
+      throw new MediaInspectionRejectedError();
     }
     if (asset.status !== "PENDING" && asset.status !== "QUARANTINED") {
       throw new Error("Tệp không còn ở trạng thái có thể xử lý.");
@@ -225,6 +223,12 @@ const cloudinaryResponseSchema = z.object({
   signature: z.string().regex(/^[a-fA-F0-9]{40}$/),
   version: z.number().int().nonnegative(),
 });
+
+export class MediaInspectionRejectedError extends Error {
+  constructor() {
+    super("Tệp không vượt qua bước xác minh an toàn. Vui lòng chọn tệp khác.");
+  }
+}
 
 export class MediaUploadValidationError extends Error {
   constructor(message: string) {
@@ -443,9 +447,7 @@ export async function uploadMedia(
       const existing = authorization.existingAsset;
       if (existing.status === "ACTIVE") return existing;
       if (existing.status === "REJECTED") {
-        throw new Error(
-          "Tệp không vượt qua bước xác minh an toàn. Vui lòng chọn tệp khác.",
-        );
+        throw new MediaInspectionRejectedError();
       }
       if (existing.status === "QUARANTINED") {
         callbacks.onStage?.("verifying");
@@ -481,9 +483,7 @@ export async function uploadMedia(
     const existing = await mediaApi.getAsset(completion.mediaId);
     if (existing.status === "ACTIVE") return existing;
     if (existing.status === "REJECTED") {
-      throw new Error(
-        "Tệp không vượt qua bước xác minh an toàn. Vui lòng chọn tệp khác.",
-      );
+      throw new MediaInspectionRejectedError();
     }
     if (existing.status === "QUARANTINED") {
       callbacks.onStage?.("inspecting");
@@ -508,6 +508,7 @@ export async function uploadMedia(
   if (asset.status === "ACTIVE") {
     return asset;
   }
+  if (asset.status === "REJECTED") throw new MediaInspectionRejectedError();
   if (asset.status !== "QUARANTINED") {
     throw new Error("Tệp chưa hoàn tất xác minh. Vui lòng thử lại.");
   }

@@ -12,7 +12,10 @@ from app.modules.auth.account_setup import (
     AccountSetupService,
     get_account_setup_status,
 )
-from app.modules.auth.dependencies import get_current_principal
+from app.modules.auth.dependencies import (
+    get_current_principal,
+    get_employee_profile_link_status,
+)
 from app.modules.auth.errors import AccountSetupRequiredError
 from app.modules.auth.models import (
     AccountType,
@@ -75,6 +78,14 @@ def test_google_account_requires_username_and_local_password(tmp_path: Path) -> 
                 _, principal = await _create_public_account(session)
 
             status = await get_account_setup_status(session, principal)
+            assert not session.in_transaction()
+
+            # /auth/me looks up the employee link on this same session first.
+            assert not await get_employee_profile_link_status(session, principal)
+            transaction = session.get_transaction()
+            assert transaction is not None
+            assert await get_account_setup_status(session, principal) == status
+            assert session.get_transaction() is transaction
             with pytest.raises(AccountSetupRequiredError):
                 await get_current_principal(principal, session)
 

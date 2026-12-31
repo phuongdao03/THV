@@ -13,6 +13,7 @@ const releaseModes = selectedTestFiles.length
     ? ["preview"]
     : ["full"]
   : ["full", "preview"];
+let exitStatus = 0;
 
 for (const releaseMode of releaseModes) {
   const projectRuns = forwardedArguments.some((argument) =>
@@ -33,12 +34,24 @@ for (const releaseMode of releaseModes) {
         ...(project ? [`--project=${project}`] : []),
       ],
       {
-        env: { ...process.env, E2E_RELEASE_MODE: releaseMode },
+        env: {
+          ...process.env,
+          E2E_RELEASE_MODE: releaseMode,
+          ...(process.env.E2E_REPORT_DIRECTORY
+            ? {
+                E2E_REPORT_DIRECTORY: `${process.env.E2E_REPORT_DIRECTORY}/${releaseMode}/${project ?? "selected"}`,
+              }
+            : {}),
+        },
         stdio: "inherit",
       },
     );
 
     if (result.error) throw result.error;
-    if (result.status !== 0) process.exit(result.status ?? 1);
+    if (result.status !== 0) {
+      exitStatus ||= result.status ?? 1;
+      if (!process.env.E2E_REPORT_DIRECTORY) process.exit(exitStatus);
+    }
   }
 }
+process.exitCode = exitStatus;

@@ -5,7 +5,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { ApplicantUpgradeCard } from "@/components/dashboard/applicant-upgrade-card";
 import type { AccountType, AuthUser } from "@/lib/api/types";
@@ -139,24 +139,24 @@ export function RoleDashboardOverview({
           aria-label="Việc có thể làm với tài khoản tra cứu"
           className="flex flex-wrap gap-3"
         >
-          <Link
+          <IntentLink
             className="inline-flex min-h-11 items-center rounded-lg border border-[var(--theme-border)] px-4 text-sm font-bold"
             href="/works"
           >
             Thư viện đề cử
-          </Link>
-          <Link
+          </IntentLink>
+          <IntentLink
             className="inline-flex min-h-11 items-center rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-4 text-sm font-bold text-[var(--theme-text)]"
             href="/verify"
           >
             Tra cứu bằng xác lập
-          </Link>
-          <Link
+          </IntentLink>
+          <IntentLink
             className="inline-flex min-h-11 items-center rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface)] px-4 text-sm font-bold text-[var(--theme-text)]"
             href="/help"
           >
             Xem hướng dẫn tài khoản
-          </Link>
+          </IntentLink>
         </nav>
       ) : null}
 
@@ -180,13 +180,13 @@ export function RoleDashboardOverview({
               {primaryAction.detail}
             </p>
           </div>
-          <Link
+          <IntentLink
             className="relative z-10 mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary-600 px-5 text-sm font-bold text-white hover:bg-primary-500 lg:mt-0"
             href={primaryAction.href}
           >
             {primaryAction.label}
             <ArrowRight aria-hidden="true" className="size-4" />
-          </Link>
+          </IntentLink>
         </section>
       ) : null}
 
@@ -196,13 +196,13 @@ export function RoleDashboardOverview({
           className="workspace-shortcut-list grid gap-2 sm:grid-cols-3"
         >
           {staffShortcuts.map(([label, href]) => (
-            <Link
+            <IntentLink
               className="flex min-h-12 items-center justify-center rounded-xl border border-[var(--theme-border)] bg-[var(--theme-surface)] px-4 text-center text-sm font-bold text-[var(--theme-text)]"
               href={href}
               key={href}
             >
               {label}
-            </Link>
+            </IntentLink>
           ))}
         </nav>
       ) : null}

@@ -47,7 +47,7 @@ test("rejects unaccepted high and critical findings", () => {
   assert.throws(() => checkFrontendAudit(report, 1), /vulnerable, critical/);
 });
 
-test("accepts high findings only when every high-severity path reaches the exact picomatch advisory", () => {
+test("accepts only the exact picomatch chain through the final UTC day of the exception", () => {
   const { report } = fixture(
     {
       picomatch: acceptedPicomatchFinding(),
@@ -57,7 +57,14 @@ test("accepts high findings only when every high-severity path reaches the exact
     { high: 3, critical: 0 },
   );
 
-  assert.equal(checkFrontendAudit(report, 1), true);
+  assert.equal(
+    checkFrontendAudit(report, 1, new Date("2026-12-18T23:59:59.999Z")),
+    true,
+  );
+  assert.throws(
+    () => checkFrontendAudit(report, 1, new Date("2026-12-19T00:00:00Z")),
+    /exception expired/,
+  );
 });
 
 test("rejects an unrelated advisory even when another high path is accepted", () => {
